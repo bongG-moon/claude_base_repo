@@ -29,7 +29,8 @@ assert.equal(small.body.rows.length,4);assert.equal(large.body.rows.length,25);
 assert.ok(search(small));assert.equal(getButton(small,'초기화').disabled,true);
 assert.ok(small.root.querySelector('.table-status').textContent.includes('3개 열'));
 getButton(large,'다음').click();assert.equal(large.body.rows[0].cells[0].textContent,'ID-25');
-search(large).value='품질';search(large).handlers.input();assert.equal(large.body.rows[0].cells[0].textContent,'ID-1');
+search(large).value='푸';search(large).handlers.input({isComposing:true});assert.equal(large.body.rows[0].cells[0].textContent,'ID-25');
+search(large).value='품질';search(large).handlers.compositionend();search(large).handlers.input({isComposing:false});assert.equal(large.body.rows[0].cells[0].textContent,'ID-1');
 assert.ok(large.root.querySelector('.table-count').textContent.includes('60건 중 30건'));
 large.headers[2].querySelector('button').click();assert.equal(large.body.rows[0].cells[2].textContent,'1');
 assert.equal(large.headers[2].attrs['aria-sort'],'ascending');
@@ -45,7 +46,7 @@ boxes(large)[1].checked=false;boxes(large)[1].handlers.change();assert.equal(box
 getButton(large,'초기화').click();assert.equal(search(large).value,'');assert.equal(large.headers[0].hidden,false);
 assert.equal(large.body.rows[0].cells[0].textContent,'ID-0');assert.equal(large.headers[2].attrs['aria-sort'],undefined);
 assert.equal(getButton(large,'초기화').disabled,true);
-search(small).value='없는 결과';search(small).handlers.input();assert.ok(small.body.textContent.includes('조건에 맞는 데이터가 없습니다'));
+search(small).value='없는 결과';search(small).handlers.input({isComposing:false});assert.ok(small.body.textContent.includes('조건에 맞는 데이터가 없습니다'));
 assert.equal(getButton(small,'현재 조건 CSV').disabled,true);assert.equal(getButton(small,'전체 CSV').disabled,false);
 getButton(small,'초기화').click();assert.equal(small.body.rows.length,4);
 Promise.all(downloads.map(b=>b.text())).then(csv=>console.log(JSON.stringify({csv})));

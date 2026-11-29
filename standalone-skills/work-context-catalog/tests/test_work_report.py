@@ -69,6 +69,120 @@ def example():
 
 
 class ReportTests(unittest.TestCase):
+    def test_knowledge_evidence_links_resolve_and_raw_text_stays_out_of_exports(self):
+        report = example()
+        sid = report['sessions'][0]['id']
+        locator = f'세션 {sid[:12]} / JSONL 11행'
+        source = {'id': 'e1', 'kind': 'tool_result', 'label': '조회 완료',
+                  'locator': locator, 'status': 'returned', 'role': 'output',
+                  'tool': 'mcp__warehouse__read', 'text': 'PRIVATE_RESULT_DO_NOT_EXPORT'}
+        work = {'id': 'work-1', 'title': '<script>업무</script>',
+                'facts': {
+                    'procedure': [{'text': '주문 조회 결과를 확인했습니다.', 'refs': ['e1'], 'status': 'observed'}],
+                    'constraints': [{'text': '보류 상태는 별도 확인합니다.', 'refs': ['e1'], 'status': 'proposed'}],
+                    'data': [{'text': '근거 없는 데이터는 숨깁니다.', 'refs': ['unknown'], 'status': 'documented'}],
+                    'outputs': [],
+                },
+                'sources': [source], 'gaps': ['완료 승인 기준 미확인']}
+        report['knowledge_analysis'] = {'version': 1, 'workflows': [work, {**work, 'id': 'work-2'}],
+                                        'coverage': {'scanned_sessions': 1}}
+        output = render_report(report)
+        markdown = render_markdown(report)
+        page = Page(output)
+        refs = [link['href'][1:] for link in page.links if link.get('class') == 'knowledge-ref']
+        self.assertEqual({'knowledge-source-1-1', 'knowledge-source-2-1'}, set(refs))
+        self.assertTrue(all(ref in page.ids for ref in refs))
+        for ref in set(refs):
+            self.assertEqual(1, output.count(f'id="{ref}"'))
+            self.assertIn(f'](#{ref})', markdown)
+            self.assertIn(f'<a id="{ref}"></a>', markdown)
+        self.assertLess(output.index('id="knowledge"'), output.index('id="sessions"'))
+        self.assertLess(markdown.index('## 업무 지식 후보'), markdown.index('## 전체 세션의 큰 업무 유형'))
+        for document in (output, markdown):
+            self.assertIn('MCP 결과', document)
+            self.assertIn(locator, document)
+            self.assertIn('세션 파일 위치', document)
+            self.assertIn('#session-' + sid, document)
+            self.assertIn('id="session-' + sid + '"', document)
+            self.assertNotIn('작성 대상 / 응답 관찰', document)
+            self.assertIn('해석 후보', document)
+            self.assertIn('완료 승인 기준 미확인', document)
+            self.assertIn('해당 항목의 근거를 확인하지 못했습니다.', document)
+            self.assertNotIn('PRIVATE_RESULT_DO_NOT_EXPORT', document)
+            self.assertNotIn('근거 없는 데이터는 숨깁니다.', document)
+            self.assertNotIn('<script>', document)
+        link = next(a for a in page.links if a.get('id') == 'download-markdown')
+        self.assertEqual(markdown.encode('utf-8'), base64.b64decode(link['href'].split(',', 1)[1]))
+
+    def test_work_diagram_separates_recorded_order_documents_and_hypotheses(self):
+        report = example()
+        sources = [{'id': 'e1', 'kind': 'tool_result', 'label': '조회 결과', 'locator': 'JSONL 4행'},
+                   {'id': 'e2', 'kind': 'request', 'label': '업무 지시', 'locator': 'JSONL 5행'},
+                   {'id': 'e3', 'kind': 'markdown', 'label': '업무 규칙', 'locator': '업무.md'}]
+        flow = {'steps': [
+            {'id': 's1', 'text': '불량 조회 응답 확인', 'refs': ['e1'], 'status': 'observed'},
+            {'id': 's2', 'text': '기간 기준을 확인해 다시 조회', 'refs': ['e1'], 'status': 'observed'},
+            {'id': 'd1', 'text': '판정 기준 확인', 'refs': ['e3'], 'status': 'documented'},
+            {'id': 'p1', 'text': '검토 요청 후보', 'refs': ['e2'], 'status': 'proposed'},
+        ], 'branches': [
+            {'after': 's1', 'condition': '조회 오류 응답', 'refs': ['e1'], 'status': 'observed',
+             'paths': [{'label': '이후 관찰', 'action': '같은 도구 다시 호출', 'refs': ['e1'],
+                        'status': 'observed', 'target': 's2'}]},
+            {'after': 'd1', 'condition': 'LOT가 비어 있으면', 'refs': ['e3'], 'status': 'documented',
+             'paths': [{'label': '정보 누락', 'action': '집계 제외 및 검토 목록 작성',
+                        'refs': ['e3'], 'status': 'documented'}]},
+            {'after': '', 'condition': '판정 <script>중복</script>이면', 'refs': ['e2'], 'status': 'proposed',
+             'paths': [{'label': '후보', 'action': '담당자 확인', 'refs': ['e2'],
+                        'status': 'proposed', 'target': 'unknown'}]},
+            {'after': 's2', 'condition': '근거 없는 분기', 'refs': ['unknown'], 'status': 'observed', 'paths': []},
+        ], 'partial': True}
+        report['knowledge_analysis'] = {'workflows': [
+            {'id': 'w1', 'title': '불량 처리', 'sources': sources, 'flow': flow}]}
+        output, markdown = render_report(report), render_markdown(report)
+        page = Page(output)
+        self.assertFalse(page.scripts)
+        flow_lanes = re.findall(r'<div class="work-flow-lane ([^"]+)"', output)
+        self.assertEqual(['observed', 'documented', 'proposed'], flow_lanes)
+        self.assertLess(output.index('실제 진행 경로'), output.index('지시와 문서에 적힌 경로'))
+        self.assertEqual(['#knowledge-step-1-2'], [link['href'] for link in page.links
+                                                 if link.get('class') == 'work-flow-destination'])
+        self.assertTrue(all(link['href'][1:] in page.ids for link in page.links
+                            if link.get('class') in ('knowledge-ref', 'work-flow-destination')))
+        self.assertIn('  - **분기** 조회 오류 응답', markdown)
+        self.assertIn('[단계 2](#knowledge-step-1-2)', markdown)
+        for doc in (output, markdown):
+            self.assertIn('흐름상 위치를 확인하지 못한 분기', doc)
+            self.assertIn('다른 경우의 처리는 미확인입니다.', doc)
+            self.assertIn('일부 단계나 분기만 확인했습니다.', doc)
+            self.assertNotIn('근거 없는 분기', doc)
+            self.assertNotIn('<script>', doc)
+
+    def test_terminology_shows_conflicting_and_undefined_terms_with_citations(self):
+        report = example()
+        report['knowledge_analysis'] = {'workflows': [
+            {'id': 'w1', 'title': '불량 처리',
+             'sources': [{'id': 'e1', 'kind': 'markdown'}, {'id': 'e2', 'kind': 'tool_result'}],
+             'domain_knowledge': {'terms': [
+                 {'term': 'LOT', 'meaning': '제조 묶음', 'refs': ['e1'], 'status': 'documented', 'conflict': True},
+                 {'term': 'LOT', 'meaning': '검사 묶음', 'refs': ['e1'], 'status': 'documented', 'conflict': True},
+                 {'term': 'pending_qty', 'meaning': '', 'refs': ['e2'], 'status': 'observed'},
+                 {'term': '추측한 뜻', 'meaning': '근거 밖', 'refs': ['unknown'], 'status': 'documented'},
+             ], 'rules': [{'kind': 'decision', 'text': '승인된 수량을 기준으로 합산합니다.',
+                           'refs': ['e1'], 'status': 'documented'},
+                          {'kind': 'validation', 'text': '미확인 항목의 확인 기준 후보',
+                           'refs': ['e2'], 'status': 'proposed'}]}}]}
+        output, markdown = render_report(report), render_markdown(report)
+        page = Page(output)
+        self.assertEqual({'#knowledge-source-1-1', '#knowledge-source-1-2'},
+                         {link['href'] for link in page.links if link.get('class') == 'knowledge-ref'})
+        download = next(link for link in page.links if link.get('id') == 'download-markdown')
+        self.assertEqual(markdown.encode('utf-8'), base64.b64decode(download['href'].split(',', 1)[1]))
+        for doc in (output, markdown):
+            for text in ('업무 용어', '제조 묶음', '검사 묶음', '정의가 서로 달라 적용 범위 확인 필요',
+                         '정의 미확인', '재사용할 업무 지식', '판단 기준', '검증 기준', '해석 후보'):
+                self.assertIn(text, doc)
+            self.assertNotIn('추측한 뜻', doc)
+
     def test_followup_basis_or_uncertainty_is_visible_in_both_reports(self):
         for basis, message in FOLLOWUP_LINKS.items():
             with self.subTest(basis=basis):

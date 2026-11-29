@@ -171,7 +171,9 @@ document.querySelectorAll('[data-report-table="interactive"]').forEach((root,tab
  const reset=button('초기화',()=>{state.query='';state.filterColumn=-1;state.filterValue=null;state.sortColumn=-1;state.page=0;state.hiddenColumns.clear();search.value='';filterColumn.value='-1';filterValue.hidden=true;headerCells.forEach(c=>c.removeAttribute('aria-sort'));headerCells.forEach(c=>{const indicator=c.querySelector('.table-sort-indicator');if(indicator)indicator.textContent='↕'});draw()});
  actions.append(columnButton,reset,currentDownload,allDownload);
  {
-   const group=make('div','','table-search-group');search=make('input');search.type='search';search.placeholder='표 안에서 검색';search.setAttribute('aria-label','표 안에서 검색');search.addEventListener('input',()=>{state.query=search.value;state.page=0;draw()});
+   const group=make('div','','table-search-group');search=make('input');search.type='search';search.placeholder='표 안에서 검색';search.setAttribute('aria-label','표 안에서 검색');
+   const applySearch=()=>{if(state.query===search.value)return;state.query=search.value;state.page=0;draw()};
+   search.addEventListener('input',event=>{if(!event.isComposing)applySearch()});search.addEventListener('compositionend',applySearch);
    filterColumn=make('select');filterColumn.setAttribute('aria-label','필터 열 선택');let option=make('option','필터 열 선택');option.value='-1';filterColumn.append(option);
    headers.forEach((h,i)=>{const values=new Set(rows.map(r=>r.values[i]));if(reportTableCanFilter(values,rows.length)){const o=make('option',h);o.value=String(i);filterColumn.append(o)}});
    filterValue=make('select');filterValue.setAttribute('aria-label','필터 값 선택');filterValue.hidden=true;

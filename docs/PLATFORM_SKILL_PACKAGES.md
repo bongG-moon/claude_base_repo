@@ -46,7 +46,7 @@ python -X utf8 -B scripts/build-skill-packages.py --distribution-skill "최신 p
 - `presentation`의 새 기본 경로는 자유 HTML과 공통 편집기입니다. 한 장씩 넘기고 문구와 개체를 수정한 뒤 새 HTML로 저장합니다. 공통 제작 모듈은 기존 job 및 참고 자료 호환에만 필요하며 새 HTML 제작 때 읽지 않습니다. `huashu-presentation`은 Huashu의 MIT 발표 기능을 선별한 별도 독립판입니다. 원본 전체 기능이나 같은 편집기를 제공한다고 설명하지 않습니다.
 - `company-agent`와 `self-learning`은 기본 하네스 내부 기능으로 개별 ZIP을 만들지 않습니다. `project-harness`와 이전 이름 `platform-mcp-builder`의 소스는 호환과 유지보수용으로 남기며 기본 하네스에 설치하거나 개별 ZIP으로 배포하지 않습니다. 제외 사유는 catalog의 `harnessOnly`와 HTML에서 확인합니다.
 - 개인 기억·지식의 독립판은 요청에 따라 범위를 선택한 Markdown 파일을 저장·조회합니다. 하네스의 자동 학습·적용·이력 저장소와 같은 기능이라고 설명하지 않습니다.
-- 루트 SKILL.md는 실제 지침으로 연결하는 짧은 진입점이며 상대 경로는 보존합니다. 이미 설치된 스킬이 요청한 기능을 제공하면 중복 설치하지 않아도 됩니다. 기본 하네스의 개인 절차 저장과 개별판의 MCP 제작처럼 범위가 다르면 해당 기능을 제공하는 개별판을 사용합니다.
+- Claude Code가 읽는 루트 SKILL.md에 실행 지침이 들어 있습니다. 자료 링크는 ZIP 안의 실제 경로로 연결하고, 실행 명령은 설치된 스킬 경로를 사용합니다. 이미 설치된 스킬이 요청한 기능을 제공하면 중복 설치하지 않아도 됩니다. 기본 하네스의 개인 절차 저장과 개별판의 MCP 제작처럼 범위가 다르면 해당 기능을 제공하는 개별판을 사용합니다.
 - 개인 기억·세션·인증 설정·캐시는 넣지 않습니다. 설정 변경이나 의존성 자동 설치도 하지 않습니다.
 
 ## 스킬을 바꿀 때
@@ -65,7 +65,7 @@ python -X utf8 -B scripts/build-skill-packages.py --distribution-skill "최신 p
 
 ## 다른 프로젝트의 MCP 함께 배포하기
 
-`skills_zip`에는 개별 스킬 17개와 별도 도구인 **제조 메타데이터 Oracle MCP**가 있습니다. HTML의 **별도 MCP**에서 선택합니다. MCP는 하네스에 내장되거나 Skill로 자동 등록되지 않습니다. ZIP 전체를 풀고 README.md의 설치 범위와 MongoDB/Oracle 접속 설정 안내를 따릅니다. 개별 `asset-factory.zip`은 MCP 제작을 지원하는 스킬이며 자체 MCP 서버가 아닙니다. 기본 하네스의 `asset-factory`는 개인 절차 저장만 담당합니다.
+`skills_zip`에는 개별 스킬 19개와 별도 도구인 **제조 메타데이터 Oracle MCP**가 있습니다. HTML의 **별도 MCP**에서 선택합니다. MCP는 하네스에 내장되거나 Skill로 자동 등록되지 않습니다. ZIP 전체를 풀고 README.md의 설치 범위와 MongoDB/Oracle 접속 설정 안내를 따릅니다. 개별 `asset-factory.zip`은 MCP 제작을 지원하는 스킬이며 자체 MCP 서버가 아닙니다. 기본 하네스의 `asset-factory`는 개인 절차 저장만 담당합니다.
 
 이 MCP의 정본은 `metadata_driven_v5` 프로젝트이며, 여기서는 검토된 ZIP을 바이트 그대로 보관합니다. `scripts/platform_skills/external-packages.json`에 원본 프로젝트·산출물·대화·packageId·SHA-256을 기록했습니다. 생성기는 등록된 ZIP의 해시와 최신 플랫폼 규격을 검사하고 목록·설치 안내·체크섬에 포함합니다. 원본 프로젝트를 자동 탐색하거나 수정하지 않습니다.
 

@@ -203,7 +203,10 @@ def validate_sql(sql: str, engine: str) -> str:
 
 
 def parameter_names(sql: str, engine: str) -> list[str]:
-    tree = _tree(sql, engine)
+    return _parameter_names(_tree(sql, engine))
+
+
+def _parameter_names(tree):
     return list(dict.fromkeys(node.name for node in tree.walk() if isinstance(node, exp.Placeholder)))
 
 
@@ -336,7 +339,7 @@ def analyze_sql(sql: str, engine: str) -> dict:
         risks.append('사용자 함수의 동작은 DB의 조회 전용 권한으로도 확인해야 합니다.')
     if any(node.args.get('recursive') for node in tree.find_all(exp.With)):
         risks.append('재귀 조회의 반복 범위와 종료 조건을 확인해야 합니다.')
-    return {'parameters': parameter_names(sql, engine), 'riskReasons': list(dict.fromkeys(risks)),
+    return {'parameters': _parameter_names(tree), 'riskReasons': list(dict.fromkeys(risks)),
             'conditionCandidates': candidates[:50], 'advisories': list(dict.fromkeys(advisories))}
 
 
@@ -428,10 +431,18 @@ def _scalar(value, kind: str, definition: dict):
 
 def bind_params(sql: str, definitions, values: dict, engine: str) -> dict:
     """필수 조건을 검증하고 DB 드라이버가 받을 자료형으로 바꾼다."""
-    names = parameter_names(sql, engine)
+    return bind_named_params(parameter_names(sql, engine), definitions, values)
+
+
+def bind_named_params(names, definitions, values):
+    """이미 검증한 동일 SQL에서 얻은 변수 이름으로 요청값만 대조한다."""
     specs = _definitions(definitions)
     if not isinstance(values, dict) or set(values) - set(names) or set(specs) != set(names):
         raise ValueError('SQL의 조건 이름과 등록한 조건 및 입력값을 확인해 주세요.')
+    missing = [name for name in names if name not in values and 'default' not in specs[name]
+               and not (specs[name].get('required') is False and specs[name].get('nullable') is True)]
+    if missing:
+        raise ValueError('필수 조회 조건을 입력해 주세요. 필요한 항목: ' + ', '.join(missing))
     result = {}
     for name in names:
         spec = specs[name]
@@ -439,10 +450,8 @@ def bind_params(sql: str, definitions, values: dict, engine: str) -> dict:
             value = values[name]
         elif 'default' in spec:
             value = spec['default']
-        elif spec.get('required') is False and spec.get('nullable') is True:
-            value = None
         else:
-            raise ValueError('필수 조회 조건을 입력해 주세요.')
+            value = None
         kind = str(spec.get('type', 'text')).lower()
         if kind == 'list' or kind.startswith('list[') and kind.endswith(']'):
             if not isinstance(value, list) or not 1 <= len(value) <= MAX_LIST:

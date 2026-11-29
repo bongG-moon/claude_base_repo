@@ -204,10 +204,10 @@ class QueryLatencyTests(unittest.TestCase):
     def test_one_execute_parses_once_and_rechecks_changed_definitions(self):
         self.verified_small()
         before = self.opens
-        with patch('query_core.sql.analyze_sql', wraps=sql.analyze_sql) as analyze:
+        with patch.object(sql, '_tree', wraps=sql._tree) as parse:
             result = self.execute()
         self.assertTrue(result['complete'])
-        self.assertEqual(analyze.call_count, 1)
+        self.assertEqual(parse.call_count, 1)
         self.assertEqual(self.opens-before, 1)
         original = self.store.query
         calls = []

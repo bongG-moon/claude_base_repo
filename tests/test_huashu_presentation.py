@@ -52,11 +52,11 @@ class HuashuPresentationTests(unittest.TestCase):
     def test_fixed_upstream_license_engine_and_shell_are_preserved(self):
         fixed = {
             'LICENSE':'6d6a2a9caf2e6d2b76974050427053b2892d8aa4c33fd168ce63a537fcee9d96',
-            'scripts/pptx_from_rendered.py':'9c81eac40cafcbd0c213267a0c37419c7fe16811a4da9aa7e3b9bc707aa50315',
+            'scripts/pptx_from_rendered.py':'8e0ebb7b7e02ba25f7e849559b5af913b2e6f6985993c6b3f6794afae0da30b3',
             'assets/deck_index.html':'83d63a9ed531fb4f4a7b47c23c13024cb0b1831ab4883fc902bda351724c6820',
         }
         provenance = json.loads((SKILL/'upstream/provenance.json').read_text(encoding='utf-8'))
-        self.assertEqual(provenance['commit'],'b2460b031c33ff32d2bf3b97263527daa231e4de')
+        self.assertEqual(provenance['commit'],'59065698ad63f87ea1532c126c87f488d4f93fd6')
         self.assertEqual(provenance['license'],'MIT')
         for record in provenance['files']:
             with self.subTest(file=record['path']):
@@ -169,7 +169,7 @@ assert 'PIL.Image' not in sys.modules
                     self.assertTrue(resolved.is_relative_to(SKILL.resolve()))
                     self.assertTrue(resolved.is_file())
 
-    def test_raster_capture_uses_shared_sequence_across_svg_and_canvas(self):
+    def test_raster_capture_uses_distinct_svg_and_canvas_indices_including_hidden_nodes(self):
         captured, requested = [], []
 
         class Node:
@@ -187,18 +187,23 @@ assert 'PIL.Image' not in sys.modules
                 return Node(['svg','canvas','canvas','svg'][number],number)
             async def dispose(self): pass
 
+        indices=[('svg',1),('canvas',0),('canvas',2),('svg',2)]
         class Slide:
-            async def evaluate_handle(self, script): return Targets()
+            async def evaluate_handle(self, script, elements):
+                self.measured=[(e['tagName'],e['seq']) for e in elements]
+                return Targets()
 
-        data={'els':[{'kind':'svg','tagName':tag,'seq':i} for i,tag in enumerate(['svg','canvas','canvas','svg'])]}
-        task=self.export.capture_rasters(Slide(),data,self.root,'p001')
+        data={'els':[{'kind':'svg','tagName':tag,'seq':i} for tag,i in indices]}
+        slide=Slide()
+        task=self.export.capture_rasters(slide,data,self.root,'p001')
         # Fake browser operations resolve immediately; no event-loop sockets or
         # browser dependency are needed for this sequence-binding regression.
         with self.assertRaises(StopIteration): task.send(None)
+        self.assertEqual(slide.measured,indices)
         self.assertEqual(requested,['0','1','2','3'])
         self.assertEqual([v[0] for v in captured],[0,1,2,3])
         self.assertEqual([Path(v['file']).name for v in data['els']],
-            ['p001_svg0.png','p001_canvas1.png','p001_canvas2.png','p001_svg3.png'])
+            ['p001_svg1.png','p001_canvas0.png','p001_canvas2.png','p001_svg2.png'])
 
     def test_raster_capture_fails_fast_when_dom_no_longer_matches_engine(self):
         class Targets:
@@ -206,7 +211,7 @@ assert 'PIL.Image' not in sys.modules
             async def get_property(self, sequence): raise AssertionError('No screenshot lookup should happen')
             async def dispose(self): pass
         class Slide:
-            async def evaluate_handle(self, script): return Targets()
+            async def evaluate_handle(self, script, elements): return Targets()
         data={'els':[{'kind':'svg','tagName':'canvas','seq':0}]}
         task=self.export.capture_rasters(Slide(),data,self.root,'p001')
         with self.assertRaisesRegex(ValueError,'추출 결과가 다릅니다'): task.send(None)

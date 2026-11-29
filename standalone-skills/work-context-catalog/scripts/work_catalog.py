@@ -14,6 +14,7 @@ import sys
 from work_report import render_report, render_markdown, normalized_topics
 from work_process import MAX_REQUESTS, request_steps, sanitize_request, summarize_work
 from work_execution import ExecutionTrace, MAX_EXECUTIONS, merge_executions, sanitize_execution
+from work_evidence import EvidenceStore
 
 LIMITS = {"files": 1500, "entries": 10000, "depth": 8, "total_bytes": 16 * 1024 * 1024,
           "file_bytes": 512 * 1024, "session_files": 20000, "session_entries": 200000,
@@ -123,7 +124,7 @@ def md_header(text, fallback):
 
 
 class Collector:
-    def __init__(self, limits=None, include_sessions=True, include_intents=False):
+    def __init__(self, limits=None, include_sessions=True, include_intents=False, collect_knowledge=False):
         self.limits = dict(LIMITS, **(limits or {}))
         self.include_sessions = include_sessions
         self.include_intents = include_intents
@@ -139,6 +140,12 @@ class Collector:
         self.seen_session_files = set()
         self.auto_discovery = False
         self.import_bytes = 0
+        self._evidence = EvidenceStore(clean, no_links) if collect_knowledge and include_sessions else None
+
+    def knowledge_evidence(self):
+        if self._evidence is None:
+            return {'version': 1, 'workflows': [], 'coverage': {}}
+        return self._evidence.bundle()
 
     def approved_project(self, cwd):
         if not isinstance(cwd, str) or not os.path.isabs(cwd):
@@ -190,6 +197,8 @@ class Collector:
         self.roots.append(root_info)
         if scope == 'project':
             self.project_roots.append((identity, alias))
+        if self._evidence is not None:
+            self._evidence.register(root, alias, scope, sessions_only)
         environment = set()
         pending = [(root, 0)]
         while pending:
@@ -206,7 +215,9 @@ class Collector:
                         path = Path(entry.path)
                         try:
                             no_links(path)
-                            if entry.name.lower() in SKIP_DIRS or re.search(r'(?i)(credential|secret|token|password)|^\.env', entry.name):
+                            if (entry.name.lower() in SKIP_DIRS or (folder.name.lower() == 'work-context-catalog'
+                                    and entry.name.lower() in ('outputs', '.work'))
+                                    or re.search(r'(?i)(credential|secret|token|password)|^\.env', entry.name)):
                                 self.warnings['기본 제외 파일·폴더'] += 1
                                 continue
                             if entry.is_dir(follow_symlinks=False):
@@ -297,10 +308,12 @@ class Collector:
         work_requests, request_ids, user_ordinal = [], set(), 0
         workflow_partial = False
         trace = ExecutionTrace(clean, self.limits['session_events'])
+        evidence = self._evidence.session(origin['root'].startswith('project-')) if self._evidence is not None else None
 
         def lines(stream):
             # Bounded memory, but not a prefix sample: drain an oversized JSONL row
             # and resume at its next newline so late work is still examined.
+            line_number = 0
             while True:
                 remaining = self.limits['session_bytes'] - self.session_bytes
                 if remaining <= 0:
@@ -311,6 +324,7 @@ class Collector:
                 raw = stream.readline(min(self.limits['line_bytes'] + 1, remaining))
                 if not raw:
                     return
+                line_number += 1
                 self.session_bytes += len(raw)
                 file_hash.update(raw)
                 self.session_stats['lines_scanned'] += 1
@@ -321,6 +335,8 @@ class Collector:
                     # subsequent calls to an earlier, unrelated work request.
                     trace.set_requests([])
                     trace.partial = True
+                    if evidence:
+                        evidence.boundary()
                     while not raw.endswith(b'\n') and stream.tell() < path.stat().st_size:
                         remaining = self.limits['session_bytes'] - self.session_bytes
                         if remaining <= 0:
@@ -334,10 +350,10 @@ class Collector:
                     self.session_stats['oversized_or_partial_lines'] += 1
                     partial[0] = True
                     continue
-                yield raw
+                yield line_number, raw
 
         with path.open('rb') as stream:
-          for raw in lines(stream):
+          for line_number, raw in lines(stream):
             if not raw.strip():
                 continue
             try:
@@ -346,6 +362,8 @@ class Collector:
                     flags['ambiguous'] = True
                     trace.set_requests([])
                     trace.partial = True
+                    if evidence:
+                        evidence.boundary()
                     continue
                 if row.get('isSidechain') is True:
                     self.warnings['하위 작업자 세션 이벤트 제외'] += 1
@@ -358,6 +376,8 @@ class Collector:
                     cwd = row['payload'].get('cwd', cwd)
                 if cwd:
                     project = self.approved_project(cwd)
+                    if evidence and isinstance(cwd, str) and row.get('type') in ('session_meta', 'turn_context', 'user', 'assistant'):
+                        evidence.set_directory(cwd, project)
                     if project:
                         projects.add(project)
                     else:
@@ -425,12 +445,18 @@ class Collector:
                     if event_type == 'user':
                         trace.set_requests([])
                         trace.partial = True
+                        if evidence:
+                            evidence.boundary()
                     trace.observe(row, '', allow_calls=False)
                     known_types = {'session_meta', 'turn_context', 'response_item', 'event_msg', 'user', 'assistant', 'system', 'summary', 'progress', 'file-history-snapshot', 'queue-operation'}
                     if row.get('type') not in known_types | PASSIVE_CLAUDE_RECORDS:
                         flags['ambiguous'] = True
                         trace.set_requests([])
                         trace.partial = True
+                        if evidence:
+                            evidence.boundary()
+                    elif evidence:
+                        evidence.observe(row, line_number, allow_calls=False)
                     continue
                 if any(name.lower() not in ('toolsearch', 'tool_search') for name in tool_names):
                     flags['meaningful'] = True
@@ -442,6 +468,10 @@ class Collector:
                     trace.observe(row, signature, allow_calls=False)
                     if user_text:
                         trace.set_requests([])
+                        if evidence:
+                            evidence.boundary()
+                    if evidence:
+                        evidence.observe(row, line_number, allow_calls=False)
                     continue
                 seen_counts[signature] += 1
                 native_id = row.get('uuid')
@@ -479,7 +509,11 @@ class Collector:
                         prefix_ids = {digest(event_id + ':work:' + str(i)) for i in range(MAX_REQUESTS)}
                         current_requests = [request['id'] for request in work_requests if request['id'] in prefix_ids]
                     trace.set_requests(current_requests)
+                    if evidence and not pure_greeting(user_text):
+                        evidence.request(user_text, line_number, event_id, len(current_requests))
                 trace.observe(row, event_id, allow_calls=bool(tool_names), max_calls=len(tool_names))
+                if evidence:
+                    evidence.observe(row, line_number, allow_calls=bool(tool_names), max_calls=len(tool_names))
                 for index, name in enumerate(tool_names):
                     name = clean(name, 100)
                     if name not in tools and len(tools) >= 500:
@@ -493,6 +527,8 @@ class Collector:
                 partial[0] = True
                 trace.set_requests([])
                 trace.partial = True
+                if evidence:
+                    evidence.boundary()
         if len(session_ids) > 1:
             self.warnings['한 파일의 복수 세션 ID · 혼합 기록 제외'] += 1
             self.session_skips['mixed_session_ids'] += 1
@@ -505,6 +541,8 @@ class Collector:
         if tools and not flags['greeting'] and not flags['meaningful']:
             flags['ambiguous'] = True
         key = digest('session:' + session_id) if session_id else file_hash.hexdigest()
+        if evidence:
+            self._evidence.finish(evidence, key, partial[0])
         previous = self.session_flags.setdefault(key, dict.fromkeys(flags, False))
         for name, value in flags.items():
             previous[name] = previous[name] or value
@@ -764,7 +802,87 @@ def render(report):
     return render_report(report)
 
 
+def new_destination(value):
+    path = Path(value).absolute()
+    if path.exists() or path.is_symlink():
+        raise ValueError('기존 결과는 덮어쓰지 않습니다. 새 경로를 지정하세요.')
+    for ancestor in path.parents:
+        if ancestor.exists() or ancestor.is_symlink():
+            no_links(ancestor)
+            if not ancestor.is_dir():
+                raise ValueError('결과 경로의 상위 위치가 폴더가 아닙니다.')
+            break
+    return path
+
+
+def write_products(output, catalog_bytes, report):
+    page = render(report)
+    markdown = render_markdown(report)
+    output.mkdir(parents=True)
+    (output / 'catalog.json').write_bytes(catalog_bytes)
+    (output / '업무현황.html').write_text(page, encoding='utf-8', newline='\n')
+    (output / '업무자산.md').write_text(markdown, encoding='utf-8', newline='\n')
+
+
+def read_bounded(path, cap):
+    path = Path(path).absolute()
+    no_links(path)
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError('일반 파일을 지정하세요.')
+    with path.open('rb') as stream:
+        data = stream.read(cap + 1)
+    if len(data) > cap:
+        raise ValueError('지식 검토 입력의 크기 상한을 넘었습니다.')
+    return data
+
+
+def knowledge_summary(analysis):
+    if analysis is None:
+        return {}
+    workflows = analysis['workflows']
+    return {'knowledge_workflows': len(workflows),
+            'knowledge_sources': dict(Counter(s['kind'] for w in workflows for s in w['sources'])),
+            'knowledge_fields': dict(Counter(name for w in workflows for name, facts in w['facts'].items() if facts)),
+            'knowledge_candidates': [{'id': w['id'], 'title': w['title'],
+                                      'missing': [name for name, facts in w['facts'].items() if not facts]}
+                                     for w in workflows[:12]],
+            'knowledge_coverage': analysis.get('coverage', {})}
+
+
+def refine(argv):
+    """Render evidence-backed interpretations from the original local collection."""
+    from work_knowledge import analyze
+
+    parser = argparse.ArgumentParser(description='같은 실행에서 수집한 업무 근거에 해석 후보를 추가합니다.')
+    parser.add_argument('--baseline', required=True, help='첫 실행의 catalog.json')
+    parser.add_argument('--evidence', required=True, help='같은 실행의 로컬 근거 파일')
+    parser.add_argument('--draft', required=True, help='근거 ID를 인용한 해석 후보 JSON')
+    parser.add_argument('--output', required=True, help='새 결과 폴더')
+    args = parser.parse_args(argv)
+    try:
+        output = new_destination(args.output)
+        catalog_bytes = read_bounded(args.baseline, LIMITS['catalog_bytes'])
+        envelope = json.loads(read_bounded(args.evidence, 16 * 1024 * 1024))
+        if not isinstance(envelope, dict) or envelope.get('catalog_sha256') != digest(catalog_bytes):
+            raise ValueError('같은 실행의 catalog와 근거 파일을 지정하세요.')
+        result = json.loads(catalog_bytes)
+        if not isinstance(result, dict) or (result.get('kind'), result.get('schema_version')) != ('work-context-catalog', 1):
+            raise ValueError('지원하는 catalog 형식이 아닙니다.')
+        draft = json.loads(read_bounded(args.draft, 512 * 1024))
+        analysis = analyze(envelope['evidence'], draft)
+    except (OSError, KeyError, TypeError, ValueError, RecursionError) as exc:
+        parser.error(f'지식 해석을 반영하지 못했습니다 ({type(exc).__name__}). 동일 실행의 파일과 근거 ID를 확인하세요.')
+    write_products(output, catalog_bytes, dict(result, knowledge_analysis=analysis))
+    print(json.dumps({'status': 'created', **knowledge_summary(analysis),
+                      'report': str(output / '업무현황.html'), 'markdown': str(output / '업무자산.md'),
+                      'catalog': str(output / 'catalog.json')}, ensure_ascii=False))
+    return 0
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == 'refine':
+        return refine(argv[1:])
     parser = argparse.ArgumentParser(description='업무 자산과 현재 사용자 세션 저장소를 로컬 집계합니다. 대화 원문은 기본 내보내지 않습니다.')
     parser.add_argument('--root', action='append', default=[])
     parser.add_argument('--profile-root', action='append', default=[])
@@ -780,6 +898,8 @@ def main(argv=None):
         parser.add_argument('--max-session-' + option, type=int, default=LIMITS[key], dest=key)
     parser.add_argument('--max-catalog-bytes', type=int, default=LIMITS['catalog_bytes'], dest='catalog_bytes')
     parser.add_argument('--include-intents', action='store_true')
+    parser.add_argument('--summary-only', action='store_true', help='기존 분류와 상세 흐름만 생성')
+    parser.add_argument('--evidence-out', help='해석용 로컬 근거 파일. 결과 폴더 밖에 새 파일로 저장')
     parser.add_argument('--output', help='새 결과 폴더. 생략하면 work-context-catalog/outputs 아래에 생성')
     args = parser.parse_args(argv)
     local_collection = bool(args.root or args.profile_root or args.state_root) or not args.catalog
@@ -788,19 +908,22 @@ def main(argv=None):
         parser.error('읽을 폴더 또는 검토한 catalog.json을 지정하세요.')
     if args.include_intents and not args.include_sessions:
         parser.error('--include-intents와 --no-sessions는 함께 사용할 수 없습니다.')
+    collect_knowledge = bool(args.root and args.include_sessions and not args.summary_only)
+    if args.evidence_out and not collect_knowledge:
+        parser.error('--evidence-out은 업무 폴더와 세션을 함께 확인할 때 사용합니다.')
     keys = ('session_files', 'session_bytes', 'line_bytes', 'session_events', 'session_entries', 'catalog_bytes')
     if any(getattr(args, key) <= 0 for key in keys):
         parser.error('수집 상한은 1 이상의 정수로 지정하세요.')
-    output = (Path(args.output).absolute() if args.output else
-              Path.cwd() / 'work-context-catalog' / 'outputs' /
-              datetime.now().strftime('run-%Y%m%d-%H%M%S-%f'))
-    if output.exists() or output.is_symlink():
-        parser.error('기존 결과는 덮어쓰지 않습니다. 새 결과 폴더를 지정하세요.')
-    for ancestor in (output.parent, *output.parent.parents):
-        if ancestor.exists() or ancestor.is_symlink():
-            no_links(ancestor)
-            break
-    collector = Collector({key: getattr(args, key) for key in keys}, include_sessions=args.include_sessions, include_intents=args.include_intents)
+    try:
+        output = new_destination(args.output or Path.cwd() / 'work-context-catalog' / 'outputs' /
+                                 datetime.now().strftime('run-%Y%m%d-%H%M%S-%f'))
+        evidence_path = new_destination(args.evidence_out) if args.evidence_out else None
+        if evidence_path and (evidence_path == output or output in evidence_path.parents or evidence_path in output.parents):
+            raise ValueError('로컬 해석 근거는 결과 폴더와 별도 위치에 저장하세요.')
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    collector = Collector({key: getattr(args, key) for key in keys}, include_sessions=args.include_sessions,
+                          include_intents=args.include_intents, collect_knowledge=collect_knowledge)
     for scope, roots in (('project', args.root), ('profile', args.profile_root), ('state', args.state_root)):
         for root in roots:
             collector.add_root(root, scope)
@@ -809,12 +932,23 @@ def main(argv=None):
     for path in args.catalog:
         collector.add_catalog(path)
     result = collector.result()
-    page = render(result)
-    markdown = render_markdown(result)
-    output.mkdir(parents=True)
-    (output / 'catalog.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
-    (output / '업무현황.html').write_text(page, encoding='utf-8')
-    (output / '업무자산.md').write_text(markdown, encoding='utf-8', newline='\n')
+    catalog_bytes = json.dumps(result, ensure_ascii=False, indent=2).encode('utf-8')
+    analysis = None
+    if collect_knowledge:
+        from work_knowledge import analyze
+
+        evidence = collector.knowledge_evidence()
+        analysis = analyze(evidence)
+        if evidence_path:
+            data = {'catalog_sha256': digest(catalog_bytes), 'evidence': evidence}
+            payload = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8')
+            if len(payload) > 16 * 1024 * 1024:
+                parser.error('해석용 근거의 크기 상한을 넘었습니다. --evidence-out 없이 실행하거나 업무 범위를 줄이세요.')
+            evidence_path.parent.mkdir(parents=True, exist_ok=True)
+            with evidence_path.open('xb') as stream:
+                stream.write(payload)
+        result['knowledge_analysis'] = analysis
+    write_products(output, catalog_bytes, result)
     print(json.dumps({'status': 'created', 'defined_assets': result['summary']['defined_assets'],
         'observed_sessions': result['summary']['observed_sessions'], 'warning_categories': len(collector.warnings),
         'topic_definitions': result['summary']['topic_definitions'],
@@ -829,6 +963,7 @@ def main(argv=None):
         'asset_examples': [{'title': a['title'], 'description': a['description'][:120], 'kind': a['kind']}
                            for a in result['assets'] if a['kind'] != 'configuration'][:8],
         'examples_are_partial': result['summary']['defined_assets'] > 8,
+        **knowledge_summary(analysis),
         'report': str(output / '업무현황.html'), 'markdown': str(output / '업무자산.md'), 'catalog': str(output / 'catalog.json')}, ensure_ascii=False))
     return 0
 

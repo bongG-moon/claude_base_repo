@@ -15,12 +15,14 @@ sys.path.insert(0, str(ROOT / "company-agent-plugin" / "scripts"))
 
 from company_agent import project_harness as factory  # noqa: E402
 from company_agent.frontmatter import parse_frontmatter_text  # noqa: E402
+from company_agent.paths import local_io_path  # noqa: E402
 
 
 class ProjectHarnessTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
-        self.project = Path(self.temp.name) / "my-project"
+        temp_root = Path(tempfile.gettempdir())
+        self.temp = tempfile.TemporaryDirectory(dir=local_io_path(temp_root, reserve=260))
+        self.project = temp_root / Path(self.temp.name).name / "my-project"
         self.project.mkdir()
         self.spec = {
             "name": "weekly", "goal": "검증된 주간 보고서를 작성한다.", "pattern": "pipeline",
@@ -88,16 +90,21 @@ class ProjectHarnessTests(unittest.TestCase):
         self.assertFalse((self.project / factory.MANIFEST).exists())
 
     def test_hand_edited_owned_file_is_preserved_then_explicitly_backed_up(self) -> None:
+        # Exercise the original plain drive path even on machines with a short TEMP.
+        if os.name == "nt" and len(str(self.project)) < 185:
+            self.project /= "p" * (185 - len(str(self.project)))
+            local_io_path(self.project).mkdir()
         factory.apply_project_harness(self.project, self.spec)
         relative = ".claude/agents/company-project-weekly-collect.md"
         target = self.project / relative
-        target.write_text("user improvement", encoding="utf-8")
+        local_io_path(target).write_text("user improvement", encoding="utf-8")
         self.assertFalse(factory.apply_project_harness(self.project, self.spec)["ok"])
-        self.assertEqual("user improvement", target.read_text(encoding="utf-8"))
+        self.assertEqual("user improvement", local_io_path(target).read_text(encoding="utf-8"))
         self.spec["conflictStrategy"] = "replace-owned"
         result = factory.apply_project_harness(self.project, self.spec)
         self.assertTrue(result["ok"])
-        self.assertEqual("user improvement", (Path(result["backup"]) / relative).read_text(encoding="utf-8"))
+        self.assertEqual(Path(result["backup"]).anchor, self.project.anchor)
+        self.assertEqual("user improvement", local_io_path(Path(result["backup"]) / relative).read_text(encoding="utf-8"))
         self.assertTrue(factory.validate_project_harness(self.project)["ok"])
 
     def test_removing_stage_removes_only_owned_files_and_preserves_unrelated_state(self) -> None:
@@ -111,7 +118,7 @@ class ProjectHarnessTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         removed = ".claude/agents/company-project-weekly-compose.md"
         self.assertFalse((self.project / removed).exists())
-        self.assertTrue((Path(result["backup"]) / removed).exists())
+        self.assertTrue(local_io_path(Path(result["backup"]) / removed).exists())
         self.assertEqual("untouched", unrelated.read_text(encoding="utf-8"))
         self.assertEqual("existing project policy", claude_md.read_text(encoding="utf-8"))
 
@@ -178,6 +185,15 @@ class ProjectHarnessTests(unittest.TestCase):
                     factory.apply_project_harness(self.project, spec)
         self.assertEqual([], list(self.project.iterdir()))
 
+    @unittest.skipUnless(os.name == "nt", "Win32 filename semantics")
+    def test_long_io_spelling_only_applies_to_ordinary_local_names(self):
+        for raw in [r"..\input", r"C:\folder\..\input", r"\\host\share\input",
+                    r"\\.\PhysicalDrive0", r"C:\folder\CON.txt", "C:\\folder\\trailing. ",
+                    r"C:\folder\file:stream"]:
+            with self.subTest(raw=raw):
+                path = Path(raw)
+                self.assertEqual(path, local_io_path(path, reserve=260))
+
     def test_relative_project_and_missing_or_external_knowledge_are_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "absolute"):
             factory.inspect_project(Path("relative-project"))
@@ -225,7 +241,7 @@ class ProjectHarnessTests(unittest.TestCase):
         self.assertTrue(lock.exists())
 
     def test_junction_or_symlink_cannot_redirect_writes_outside_project(self) -> None:
-        outside = Path(self.temp.name) / "outside"
+        outside = self.project.parent / "outside"
         outside.mkdir()
         link = self.project / ".claude"
         if os.name == "nt":

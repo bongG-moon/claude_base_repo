@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .paths import atomic_write_json, atomic_write_text, ensure_user_layout, load_json
+from .paths import atomic_write_json, atomic_write_text, ensure_user_layout, load_json, local_io_path, local_resolved
 
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{1,62}$")
@@ -767,7 +767,7 @@ def _write_receipt(
     }
     payload["signature"] = _receipt_signature(payload, _receipt_key(layout))
     receipt_root = asset_root / ".receipts"
-    receipt_root.mkdir(parents=True, exist_ok=True)
+    local_io_path(receipt_root).mkdir(parents=True, exist_ok=True)
     path = receipt_root / f"{receipt_type}-{payload['nonce']}.json"
     atomic_write_json(path, payload)
     return path
@@ -776,10 +776,10 @@ def _write_receipt(
 def _resolve_receipt_path(asset_root: Path, value: str | Path) -> Path:
     if not str(value).strip():
         raise ValueError("a harness-created validation receipt path is required")
-    receipt_root = (asset_root / ".receipts").resolve()
+    receipt_root = local_resolved(asset_root / ".receipts")
     raw = Path(value)
-    candidate = (receipt_root / raw).resolve(strict=True) if not raw.is_absolute() else raw.resolve(strict=True)
-    if not candidate.is_relative_to(receipt_root) or not candidate.is_file():
+    candidate = local_resolved(receipt_root / raw, strict=True)
+    if not candidate.is_relative_to(receipt_root) or not local_io_path(candidate).is_file():
         raise ValueError("validation receipt must be a file under this asset's .receipts directory")
     return candidate
 

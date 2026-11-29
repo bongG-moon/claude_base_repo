@@ -10,6 +10,7 @@ from typing import Any
 from .memory import (MEMORY_ID_PATTERN, MEMORY_KINDS, MEMORY_STATUSES, _document_sha256, _memory_layout,
                      _memory_locked, _read_memory_document, _slug, _upsert_memory)
 from .resource_scope import safe
+from .paths import local_io_path
 
 MAX_HISTORY_DIRECTORIES = 512
 MAX_HISTORY_RESULTS = 20
@@ -39,6 +40,7 @@ def _integrity(path: Path, document) -> str:
     receipt = path.with_suffix('.receipt.json')
     try:
         safe(receipt)
+        receipt = local_io_path(receipt)
         if not receipt.exists():
             return 'unverified-legacy'
         if not receipt.is_file() or receipt.stat().st_size > MAX_INTEGRITY_RECEIPT_BYTES:
@@ -59,19 +61,19 @@ def _integrity(path: Path, document) -> str:
 def _snapshots(root: Path, identifier: str):
     folder = safe(root / 'memory/versions')
     found, incomplete = [], False
-    if not folder.exists():
+    if not local_io_path(folder).exists():
         return found, incomplete
-    with os.scandir(folder) as entries:
+    with os.scandir(local_io_path(folder, reserve=2)) as entries:
         for count, entry in enumerate(entries):
             if count >= MAX_HISTORY_DIRECTORIES:
                 incomplete = True
                 break
             if not _STAMP.fullmatch(entry.name):
                 continue
-            path = Path(entry.path) / f'{_slug(identifier)}.md'
+            path = folder / entry.name / f'{_slug(identifier)}.md'
             try:
                 safe(path)
-                if path.is_file():
+                if local_io_path(path).is_file():
                     document = _read(path, identifier)
                     found.append((entry.name, document, _integrity(path, document)))
             except (OSError, ValueError, UnicodeError):

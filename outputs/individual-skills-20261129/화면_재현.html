@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Report – Production results</title>
+<style>
+  /* reference.png (800×360)를 눈으로 읽은 값. 색상은 근삿값. */
+  :root {
+    --sidebar-width: 185px;
+    --sidebar-bg: #183d3f;
+    --page-bg: #f4f5ef;
+    --bar-1: #1a7a71;
+    --bar-2: #79c1ad;
+    --bar-1-width: 401px;
+    --text: #183d3f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    min-height: 100vh;
+    background: var(--page-bg);
+    color: var(--text);
+    font-family: Helvetica, Arial, "Liberation Sans", sans-serif;
+  }
+  aside {
+    padding: 29px 28px;
+    background: var(--sidebar-bg);
+    color: var(--page-bg);
+    font-size: 10px;
+    line-height: 14px;
+    letter-spacing: -0.4px;
+  }
+  main { padding: 61px 30px 30px; }
+  h1 { font-size: 10.5px; font-weight: 400; line-height: 14px; }
+  .bars {
+    list-style: none;
+    display: grid;
+    gap: 15px;
+    margin-top: 45px;
+    max-width: var(--bar-1-width);
+  }
+  .bars li { height: 50px; }
+  .bars li:first-child { background: var(--bar-1); }
+  /* 화면이 좁아져도 두 막대의 길이 비율 유지 */
+  .bars li:last-child {
+    width: calc(100% * 256 / 401);
+    background: var(--bar-2);
+  }
+  @media (max-width: 480px) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    aside { padding: 16px 20px; }
+    main { padding: 24px 20px; }
+    .bars { margin-top: 24px; }
+  }
+  @media (forced-colors: active) {
+    .bars li { forced-color-adjust: none; }
+  }
+</style>
+</head>
+<body>
+  <aside>LAB REPORT</aside>
+  <main>
+    <h1>Production results</h1>
+    <ul class="bars" aria-label="Two horizontal bars without values">
+      <li role="img" aria-label="First bar, longer"></li>
+      <li role="img" aria-label="Second bar, about 64% of the first bar's length"></li>
+    </ul>
+  </main>
+</body>
+</html>

@@ -111,7 +111,9 @@ def analyze(args) -> dict:
         if missing:
             return {"ok": False, "status": "input_required", "code": "excel_dependency_missing",
                     "dependency": missing.group(1), "python": sys.executable,
-                    "message": f"현재 Python에 {missing.group(1)}이 없습니다. 승인된 환경에 필요한 패키지만 준비해 주세요. 자동 설치나 설정 변경은 하지 않았습니다."}
+                    "message": f"하네스가 격리 실행하는 Python에서 {missing.group(1)}을 찾을 수 없습니다. "
+                               f"사용자 폴더에만 설치된 패키지는 이 모드에서 보이지 않습니다. "
+                               f"{missing.group(1)}이 설치된 승인된 가상환경의 Python으로 실행해 주세요."}
         try:
             failure = json.loads(diagnostic)
         except (json.JSONDecodeError, ValueError):

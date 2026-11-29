@@ -11,6 +11,8 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .paths import local_io_path, local_resolved
+
 
 GENERATOR_VERSION = 3
 MANIFEST = ".claude/company-agent/project-harness.manifest.json"
@@ -39,7 +41,7 @@ def _json(value: Any) -> str:
 def _no_reparse(path: Path) -> None:
     for candidate in [*reversed(path.parents), path]:
         try:
-            info = candidate.lstat()
+            info = local_io_path(candidate).lstat()
         except FileNotFoundError:
             continue
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -51,8 +53,8 @@ def _project(value: str | Path) -> Path:
     if not path.is_absolute() or ".." in path.parts:
         raise ValueError("project must be an explicit absolute directory without '..'")
     _no_reparse(path)
-    path = path.resolve(strict=True)
-    if not path.is_dir() or path == Path(path.anchor):
+    path = local_resolved(path, strict=True)
+    if not local_io_path(path).is_dir() or path == Path(path.anchor):
         raise ValueError("select an existing project directory, not a drive root")
     return path
 
@@ -69,7 +71,7 @@ def _relative(value: Any) -> str:
 def _target(root: Path, relative: str) -> Path:
     path = root.joinpath(*PurePosixPath(_relative(relative)).parts)
     _no_reparse(path)
-    if not path.resolve(strict=False).is_relative_to(root):
+    if not local_resolved(path).is_relative_to(root):
         raise ValueError("project path escape is not allowed")
     return path
 
@@ -283,7 +285,7 @@ def _render(spec: dict[str, Any], generator_version: int = GENERATOR_VERSION) ->
 
 
 def _read(root: Path, relative: str) -> bytes | None:
-    path = _target(root, relative)
+    path = local_io_path(_target(root, relative))
     if not path.exists():
         return None
     if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
@@ -317,7 +319,7 @@ def inspect_project(project: str | Path) -> dict[str, Any]:
     assets: list[str] = []
     stacks = {"package.json": "javascript", "pyproject.toml": "python", "requirements.txt": "python", "Cargo.toml": "rust", "go.mod": "go", "pom.xml": "java"}
     detected: list[str] = []
-    for entry in sorted(root.iterdir(), key=lambda item: item.name.casefold())[:300]:
+    for entry in sorted(local_io_path(root, reserve=2).iterdir(), key=lambda item: item.name.casefold())[:300]:
         try:
             _no_reparse(entry)
         except ValueError:
@@ -329,14 +331,14 @@ def inspect_project(project: str | Path) -> dict[str, Any]:
             detected.append(stacks.get(entry.name, "dotnet"))
     for relative in ("docs", ".claude/agents", ".claude/skills", ".claude/rules"):
         path = _target(root, relative)
-        if not path.is_dir():
+        if not local_io_path(path).is_dir():
             continue
-        for entry in sorted(path.iterdir(), key=lambda item: item.name.casefold())[:100]:
+        for entry in sorted(local_io_path(path, reserve=2).iterdir(), key=lambda item: item.name.casefold())[:100]:
             try:
                 _no_reparse(entry)
             except ValueError:
                 continue
-            name = entry.relative_to(root).as_posix()
+            name = (path / entry.name).relative_to(root).as_posix()
             if relative == "docs" and entry.is_file() and entry.suffix.lower() == ".md":
                 documents.append(name)
             elif relative != "docs":
@@ -353,7 +355,7 @@ def plan_project_harness(project: str | Path, spec: dict[str, Any]) -> dict[str,
     selected = _spec(spec)
     desired = _render(selected)
     for relative in selected["knowledgePaths"]:
-        if not _target(root, relative).exists():
+        if not local_io_path(_target(root, relative)).exists():
             raise ValueError(f"knowledge path does not exist: {relative}")
     previous = _manifest(root)
     old = previous["files"] if previous else {}
@@ -379,15 +381,16 @@ def plan_project_harness(project: str | Path, spec: dict[str, Any]) -> dict[str,
 
 def _write_bytes(path: Path, data: bytes) -> None:
     _no_reparse(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".company-agent-", suffix=".tmp", dir=path.parent)
+    folder = local_io_path(path.parent, reserve=30)
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".company-agent-", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
         _no_reparse(path)
-        os.replace(temporary, path)
+        os.replace(temporary, local_io_path(path))
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -398,7 +401,7 @@ def apply_project_harness(project: str | Path, spec: dict[str, Any]) -> dict[str
     preflight = plan_project_harness(root, spec)
     if not preflight["ok"]:
         return preflight
-    lock = _target(root, LOCK)
+    lock = local_io_path(_target(root, LOCK))
     lock.parent.mkdir(parents=True, exist_ok=True)
     try:
         lock_fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -433,8 +436,8 @@ def apply_project_harness(project: str | Path, spec: dict[str, Any]) -> dict[str
                 raise ValueError(f"file changed during apply: {relative}")
             path = _target(root, relative)
             if item["content"] is None:
-                if path.exists():
-                    path.unlink()
+                if local_io_path(path).exists():
+                    local_io_path(path).unlink()
             else:
                 _write_bytes(path, item["content"].encode("utf-8"))
             written.append(relative)
@@ -455,8 +458,8 @@ def apply_project_harness(project: str | Path, spec: dict[str, Any]) -> dict[str
                 path = _target(root, relative)
                 raw = originals[relative]
                 if raw is None:
-                    if path.exists():
-                        path.unlink()
+                    if local_io_path(path).exists():
+                        local_io_path(path).unlink()
                 else:
                     _write_bytes(path, raw)
             except Exception as exc:
@@ -483,7 +486,7 @@ def validate_project_harness(project: str | Path) -> dict[str, Any]:
             elif _digest(raw) != digest:
                 issues.append(f"generated file modified: {relative}")
         for relative in manifest["spec"]["knowledgePaths"]:
-            if not _target(root, relative).exists():
+            if not local_io_path(_target(root, relative)).exists():
                 issues.append(f"missing knowledge path: {relative}")
     except (ValueError, OSError) as exc:
         issues.append(str(exc))

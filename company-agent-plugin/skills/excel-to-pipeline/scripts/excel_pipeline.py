@@ -12,6 +12,7 @@ import sys
 import time
 import zipfile
 from collections import Counter
+from operator import attrgetter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -61,6 +62,12 @@ def safe_value(value):
 
 def has_value(cell):
     return cell.value is not None and cell.value != ""
+
+
+def populated_cells(ws):
+    # 서식만 먼 셀까지 적용된 시트에서도 빈 직사각형을 생성하지 않는다.
+    # 입력 목록과 오류 예시의 순서는 Excel의 위→아래, 왼쪽→오른쪽 순서를 유지한다.
+    return sorted((cell for cell in ws._cells.values() if has_value(cell)), key=attrgetter("row", "column"))
 
 
 def bounded_range(reference, label, max_area=MAX_RECTANGLE, single_cell=False):
@@ -226,7 +233,7 @@ def infer_header(ws, bounds, merges):
     return depth, flags
 
 
-def discover(ws):
+def discover(ws, cells=None):
     merges = merged_lookup(ws)
     explicit = []
     for table in ws.tables.values():
@@ -235,11 +242,12 @@ def discover(ws):
                          "origin": "excel_table", "name": table.name, "flags": []})
     points = set()
     byrow = {}
-    for row in ws.iter_rows():
-        for cell in row:
-            if has_value(cell) and not any(inside(cell.row, cell.column, t["bounds"]) for t in explicit):
-                points.add((cell.row, cell.column))
-                byrow.setdefault(cell.row, []).append(cell)
+    if cells is None:
+        cells = populated_cells(ws)
+    for cell in cells:
+        if not any(inside(cell.row, cell.column, t["bounds"]) for t in explicit):
+            points.add((cell.row, cell.column))
+            byrow.setdefault(cell.row, []).append(cell)
     notes = []
     for merged in ws.merged_cells.ranges:
         if (merged.min_row == merged.max_row and merged.max_col > merged.min_col and
@@ -436,7 +444,7 @@ def processing_plan(tables, formulas):
             "note": "표 수준 처리 순서입니다. 실제 계산은 셀 의존성을 따르며 업무 의미의 pandas 변환은 별도입니다."}
 
 
-def sheet_error_summary(ws, observed, formulas):
+def sheet_error_summary(ws, observed, formulas, cells=None):
     """Summarize value observations separately from formula-source evidence.
 
     An observed #REF! is not proof that an external workbook is missing, and
@@ -450,20 +458,21 @@ def sheet_error_summary(ws, observed, formulas):
     expressions = [re.sub(r'"(?:[^"]|"")*"', '""', f["formula"]) for f in own]
     broken = [expr for expr in expressions if "#REF!" in expr.upper()]
     external = [expr for expr in expressions if re.search(r"\[[^\]]+\][^!]*!", expr)]
-    for row in ws.iter_rows():
-        for cell in row:
-            value = observed[cell.coordinate] if cell.data_type == "f" else cell
-            if value.data_type != "e":
-                continue
-            counts[str(value.value)] += 1
-            if cell.data_type == "f":
-                formula_errors += 1
-            else:
-                literal_errors += 1
-            if len(examples) < 3:
-                examples.append({"cell": cell.coordinate, "error": str(value.value),
-                                 "formula_observed": cell.data_type == "f",
-                                 "formula": cell.value if cell.data_type == "f" else None})
+    if cells is None:
+        cells = populated_cells(ws)
+    for cell in cells:
+        value = observed[cell.coordinate] if cell.data_type == "f" else cell
+        if value.data_type != "e":
+            continue
+        counts[str(value.value)] += 1
+        if cell.data_type == "f":
+            formula_errors += 1
+        else:
+            literal_errors += 1
+        if len(examples) < 3:
+            examples.append({"cell": cell.coordinate, "error": str(value.value),
+                             "formula_observed": cell.data_type == "f",
+                             "formula": cell.value if cell.data_type == "f" else None})
     return {"sheet": ws.title, "range": ws.calculate_dimension(), "formula_count": len(own),
             "error_counts": dict(counts), "formula_error_cells": formula_errors,
             "literal_error_cells": literal_errors, "broken_reference_formula_count": len(broken),
@@ -503,7 +512,8 @@ def analyze(source, plan=None, reader="auto", excel_timeout=90):
         for sheet_index, ws in enumerate(wb.worksheets, 1):
             if ws.max_row * ws.max_column > MAX_RECTANGLE:
                 raise InputError("시트 사용 범위가 시험판 한도를 넘습니다.")
-            detected, notes, merges = discover(ws)
+            cells = populated_cells(ws)
+            detected, notes, merges = discover(ws, cells)
             specs = detected if planned is None else planned.get(ws.title, [])
             for index, spec in enumerate(specs, 1):
                 spec.setdefault("id", f"s{sheet_index:02d}_t{index:02d}")
@@ -511,17 +521,16 @@ def analyze(source, plan=None, reader="auto", excel_timeout=90):
             sheets.append({"name": ws.title, "state": ws.sheet_state,
                            "range": ws.calculate_dimension(), "table_count": len(specs), "notes": notes,
                            "unselected_detected_regions": [] if planned is None else [s["range"] for s in detected if not any(s["range"] == t["range"] for t in specs)]})
-            inventory.append(sheet_error_summary(ws, cached[ws.title], formulas))
-            for row in ws.iter_rows():
-                for cell in row:
-                    if not has_value(cell):
-                        continue
-                    observations.append({"sheet": ws.title, "cell": cell.coordinate,
-                                         "value": safe_value(cell.value) if cell.data_type != "f" else None,
-                                         "formula": safe_value(cell.value) if cell.data_type == "f" else None,
-                                         "type": cell.data_type, "number_format": cell.number_format,
-                                         "cached_value_type": cached[ws.title][cell.coordinate].data_type if cell.data_type == "f" else None,
-                                         "cached_value": safe_value(cached[ws.title][cell.coordinate].value) if cell.data_type == "f" else None})
+            cached_sheet = cached[ws.title]
+            inventory.append(sheet_error_summary(ws, cached_sheet, formulas, cells))
+            for cell in cells:
+                cached_cell = cached_sheet[cell.coordinate] if cell.data_type == "f" else None
+                observations.append({"sheet": ws.title, "cell": cell.coordinate,
+                                     "value": safe_value(cell.value) if cell.data_type != "f" else None,
+                                     "formula": safe_value(cell.value) if cell.data_type == "f" else None,
+                                     "type": cell.data_type, "number_format": cell.number_format,
+                                     "cached_value_type": cached_cell.data_type if cached_cell is not None else None,
+                                     "cached_value": safe_value(cached_cell.value) if cached_cell is not None else None})
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise InputError("분석 중 원본 파일이 바뀌었습니다. 저장이 끝난 뒤 다시 실행해 주세요.")
         flags = sorted({flag for table in tables for flag in table["flags"]})

@@ -13,7 +13,7 @@ description: "실제 계정 없이 Oracle, Datalake와 E-HUB 조회 흐름을 �
 2. 쿼리 번호와 조건이 정해졌으면 아래 `execute` 한 번으로 새로 조회하고 CSV를 전달합니다. 사용자가 바꾸지 않은 등록 기본값은 그대로 사용합니다. 필요한 조건을 이미 알면 `queries show`를 반복하지 않으며 모르는 필수 항목만 확인합니다. 일반 조회에 별도 `plan`, 승인 질문이나 COUNT 명령을 추가하지 않습니다. 규모 확인은 실행기가 처리합니다.
 
 ```text
-python -X utf8 -B "<현재 스킬 절대경로>/scripts/query.py" execute --id 1 --param process=WB
+python -X utf8 -B "<현재 스킬 절대경로>/scripts/query.py" execute --id 1 --param start_date=2026-10-01 --param end_date=2026-11-01 --param process=WB
 ```
 
 결과는 현재 업무 폴더의 `data-query-demo/outputs/`에 자동 저장합니다. 사용자가 다른 위치를 지정했을 때만 `--output-dir`로 따릅니다. 조건 이름과 값은 실제 쿼리에 맞춥니다. PowerShell에서는 `--param "이름=공백 있는 값"`을 반복하고, 목록이나 null만 `--params <UTF-8 JSON 파일>`로 전달합니다. 조건이 없으면 생략합니다.

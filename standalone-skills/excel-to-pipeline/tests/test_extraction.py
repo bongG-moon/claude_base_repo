@@ -10,7 +10,7 @@ from openpyxl.styles import Font
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from excel_pipeline import (InputError, discover, extract_table, regions_from_points,
-                            validate_plan, preflight, column_names, publish)
+                            validate_plan, preflight, column_names, publish, populated_cells)
 from formula_engine import FormulaEngine
 
 
@@ -24,6 +24,18 @@ class ExtractionTests(unittest.TestCase):
         points = {(r, c) for r in (3, 4, 5) for c in (2, 3, 7, 8)}
         points.update((r, c) for r in (9, 10) for c in (2, 3))
         self.assertEqual(regions_from_points(points), [(2, 3, 3, 5), (7, 3, 8, 5), (2, 9, 3, 10)])
+
+    def test_distant_format_does_not_materialize_empty_rectangle(self):
+        wb, ws = self.book()
+        ws["C3"], ws["B3"] = False, 0
+        ws["B2"], ws["C2"] = "수량", "확인"
+        ws["B4"], ws["C4"] = "#REF!", "=B3"
+        ws["AX8000"].font = Font(bold=True)
+        occupied_before = set(ws._cells)
+        self.assertEqual([c.coordinate for c in populated_cells(ws)], ["B2", "C2", "B3", "C3", "B4", "C4"])
+        tables, _, _ = discover(ws)
+        self.assertEqual([t["range"] for t in tables], ["B2:C4"])
+        self.assertEqual(set(ws._cells), occupied_before)
 
     def test_explicit_table_retains_internal_blank_row_boundary(self):
         wb, ws = self.book()

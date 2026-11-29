@@ -65,11 +65,11 @@ def limits(values, engine='demo'):
 
 
 def _prepared(store, engine, query_id, values):
-    from .sql import bind_params, analyze_sql
+    from .sql import bind_named_params, analyze_sql
     query = store.query(query_id, engine)
     profile = store.profile(query['profile'])
-    binds = bind_params(query['sql'], query['parameters'], values, profile['engine'])
     analysis = analyze_sql(query['sql'], profile['engine'])
+    binds = bind_named_params(analysis['parameters'], query['parameters'], values)
     return query, profile, binds, analysis
 
 

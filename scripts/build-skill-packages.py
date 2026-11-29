@@ -10,6 +10,7 @@ import html
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUPPORT = ROOT / 'scripts/platform_skills'
 DEFAULT_STANDARD = ROOT / 'pt_ai_square/static/guides/pt-file-distribution'
 SKIP = {'__pycache__', '.git', '.venv', 'node_modules', 'tests', '.pytest_cache'}
-TEXT_SUFFIXES = {'.md', '.py', '.js', '.json', '.html', '.txt', '.css', '.ps1',
+TEXT_SUFFIXES = {'.md', '.py', '.js', '.cjs', '.json', '.html', '.txt', '.css', '.ps1',
                  '.cmd', '.bas', '.cls', '.sh', '.toml', '.yaml', '.yml'}
 TEXT_NAMES = {'LICENSE', 'SOURCE_LICENSE', 'COPYING', 'NOTICE'}
 TEXT_NORMALIZATION = 'utf8-crlf-to-lf-except-vendored-originals'
@@ -192,24 +193,30 @@ def wrapper(slug, info, original):
     controls = '\n'.join(controls)
     if controls:
         controls += '\n'
-    entry = f'source/skills/{slug}/SKILL.md'
-    need = ('기존 Company Agent 런타임과 원본이 요구하는 세션 문맥이 필요합니다. '
-            '없으면 제한을 안내하고 임의 CLI 경로·세션을 만들지 마세요.' if info['runtimeRequired'] else
-            '이 ZIP에 필요한 작업 지침과 실행 자료가 포함되어 있습니다. 별도 하네스 설치는 필요하지 않으며, Python 등 사용 환경은 INSTALL.md를 확인하세요.')
-    return f'''---
+    header = f'''---
 name: {slug}
 description: {json.dumps(info['desc'], ensure_ascii=False)}
 {controls}---
+'''
+    resource_dir = f'source/skills/{slug}'
+    base = '${CLAUDE_SKILL_DIR}/' + resource_dir
+    body = original[match.end():].lstrip('\n')
 
-# {info['displayName']}
+    # Keep the versioned source layout for existing workflows. Make the small
+    # entry itself actionable, so the host need not fetch a second SKILL.md.
+    def resource_link(found):
+        target = found[1]
+        if target.startswith(('#', '/', '$')) or re.match(r'^[a-zA-Z][\w+.-]*:', target):
+            return found[0]
+        return '](' + posixpath.normpath(posixpath.join(resource_dir, target)) + ')'
 
-실제 지침은 [{slug}]({entry})입니다. 해당 본문을 읽고 요청한 작업만 진행하세요.
-상대 링크와 스킬 폴더는 `source/skills/{slug}` 기준입니다. 현재 문맥에서 읽은 동일 본문은 재사용합니다.
-
-{need}
-
-설치·제거는 [INSTALL.md](INSTALL.md)를 참고하세요. Skill 호출만으로 설치기·의존성 설치·플랫폼 게시를 실행하지 않습니다.
-'''.encode('utf-8')
+    body = re.sub(r'\]\(([^()\s]+)\)', resource_link, body)
+    body = body.replace('${CLAUDE_SKILL_DIR}', base)
+    body = re.sub(r'(?:<스킬 ?폴더>|<현재 스킬 절대경로>|스킬폴더)(?=/)', lambda _: base, body)
+    origin = f'이 본문의 스킬 폴더와 실행 자료 기준 경로는 `{base}`입니다. 작업 폴더는 그대로 사용합니다.'
+    if info['runtimeRequired']:
+        origin += ' 원본에 지정한 Company Agent 런타임과 세션 문맥이 필요합니다.'
+    return (header + '\n' + origin + '\n\n' + body).encode('utf-8')
 
 
 def check_zip(path, expected=None):

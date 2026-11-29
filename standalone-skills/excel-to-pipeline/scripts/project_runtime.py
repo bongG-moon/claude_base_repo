@@ -99,17 +99,16 @@ def read_excel_data(source, rules, reader="auto", excel_timeout=90):
             raise ValueError("시트 사용 범위가 분석 한도를 넘습니다.")
         current_formulas, populated, count = {}, set(), 0
         for ws in wb.worksheets:
-            for row in ws.iter_rows():
-                for cell in row:
-                    if not has_value(cell):
-                        continue
-                    count += 1
-                    if count > MAX_CELLS:
-                        raise ValueError("셀 수가 분석 한도를 넘습니다.")
-                    key = f"{ws.title}!{cell.coordinate}"
-                    populated.add(key)
-                    if cell.data_type == "f":
-                        current_formulas[key] = cell.value
+            for cell in ws._cells.values():
+                if not has_value(cell):
+                    continue
+                count += 1
+                if count > MAX_CELLS:
+                    raise ValueError("셀 수가 분석 한도를 넘습니다.")
+                key = f"{ws.title}!{cell.coordinate}"
+                populated.add(key)
+                if cell.data_type == "f":
+                    current_formulas[key] = cell.value
         allowed = set(rules["inputs"]) | set(rules["formulas"])
         selected = bool(rules.get("selection"))
         compared_formulas = ({k: v for k, v in current_formulas.items() if k in allowed}

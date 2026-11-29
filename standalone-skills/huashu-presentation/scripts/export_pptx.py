@@ -31,41 +31,48 @@ LIMITS = [
     '텍스트 대조 통과는 실제 PowerPoint의 줄바꿈, 가림 및 편집 저장 성공을 뜻하지 않습니다.',
 ]
 
-# The original seq is shared by SVG and canvas and only advances for nodes
-# reached by its walk(). Mirror those traversal gates when binding captures;
-# a tag-specific nth() or an unfiltered querySelectorAll() is not equivalent.
-RASTER_TARGETS = r"""(slide) => {
-  const inline = new Set(['em','b','i','strong','span','small','br','sup','sub','a','code','mark']);
+# Upstream indexes all nodes of each tag, including hidden nodes. Bind only
+# the measured ones, once, and require their geometry to still agree.
+RASTER_TARGETS = r"""(slide, measured) => {
+  const nodes = {svg:slide.querySelectorAll('svg'), canvas:slide.querySelectorAll('canvas')};
+  const origin = slide.getBoundingClientRect();
   const targets = [];
-  const walk = (element, parentOpacity = 1) => {
-    const style = getComputedStyle(element);
-    const opacity = parentOpacity * (parseFloat(style.opacity) || 0);
-    if (style.display === 'none' || style.visibility === 'hidden' || opacity === 0) return;
-    const tag = element.tagName.toLowerCase();
-    if (tag === 'img') return;
-    if (tag === 'svg' || tag === 'canvas') { targets.push(element); return; }
-    const hasText = element.innerText && element.innerText.trim().length > 0;
-    const onlyInline = [...element.children].every(child => inline.has(child.tagName.toLowerCase()));
-    if (hasText && onlyInline) return;
-    for (const child of element.children) walk(child, opacity);
-  };
-  for (const child of slide.children) walk(child);
+  for (const item of measured) {
+    const node = nodes[item.tagName]?.[item.seq];
+    if (!node) return [];
+    const box = node.getBoundingClientRect();
+    const deltas = [box.left-origin.left-item.x, box.top-origin.top-item.y,
+                    box.width-item.w, box.height-item.h];
+    if (deltas.some(delta => Math.abs(delta) > 0.5)) return [];
+    targets.push(node);
+  }
   return targets;
+}"""
+
+# Dynamic slides keep the original grace period for delayed script drawing.
+# Plain local reports are ready once the browser has loaded their fonts and
+# resolved layout; they do not pay a fixed 2.5 s for every HTML file.
+RENDER_READY = r"""async () => {
+  const dynamic = document.querySelector('script,iframe,frame,object,embed,canvas,video,audio,animate,animateTransform,set,meta[http-equiv="refresh" i]')
+    || document.getAnimations().length
+    || Array.from(document.querySelectorAll('*')).some(el => el.getAttributeNames().some(a => a.startsWith('on')));
+  if (dynamic) await new Promise(resolve => setTimeout(resolve,2500));
+  await document.fonts.ready;
 }"""
 
 
 async def capture_rasters(slide, measured_page, asset_dir, prefix):
-    """Bind the engine's shared sequence to actual emitted DOM elements."""
+    """Capture the exact SVG/canvas nodes identified during slide measurement."""
     elements = [element for element in measured_page['els'] if element['kind']=='svg']
     if not elements:
         return
-    targets = await slide.evaluate_handle(RASTER_TARGETS)
+    targets = await slide.evaluate_handle(RASTER_TARGETS, elements)
     try:
         count = await targets.evaluate('(items) => items.length')
         if count != len(elements):
             raise ValueError('SVG/canvas 캡처 대상과 원본 추출 결과가 다릅니다. HTML 변경 여부를 확인하세요.')
-        for element in elements:
-            handle = await targets.get_property(str(element['seq']))
+        for index, element in enumerate(elements):
+            handle = await targets.get_property(str(index))
             try:
                 node = handle.as_element()
                 if node is None or await node.evaluate('(node) => node.tagName.toLowerCase()') != element['tagName']:
@@ -127,9 +134,11 @@ def dependencies():
 
 
 async def runtime_browser(explicit):
+    if explicit:
+        return str(local_file(explicit))
     from playwright.async_api import async_playwright
     async with async_playwright() as playwright:
-        path = local_file(explicit) if explicit else Path(playwright.chromium.executable_path)
+        path = Path(playwright.chromium.executable_path)
         if not path.is_file():
             raise RuntimeError('기존 Chromium/Chrome/Edge 실행 파일을 --browser로 지정하세요. 자동 다운로드하지 않습니다.')
         return str(path)
@@ -160,8 +169,8 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
                             blocked.append(url)
                             await request_route.abort()
                         else:
-                            if file.is_file():
-                                hashes.setdefault(str(file), digest(file))
+                            if file.is_file() and str(file) not in hashes:
+                                hashes[str(file)] = digest(file)
                             await request_route.continue_()
                     else:
                         await request_route.continue_()
@@ -172,8 +181,7 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
                 page.on('pageerror', lambda error:errors.append(str(error)))
                 page.on('requestfailed', lambda request:failures.append({'url':request.url,'error':request.failure}))
                 await page.goto(source.as_uri(), wait_until='load', timeout=30000)
-                await page.wait_for_timeout(2500)  # Same settle interval as original render().
-                await page.evaluate('document.fonts.ready')
+                await page.evaluate(RENDER_READY)
                 if blocked or errors or failures:
                     evidence['inputIssues'] = {'source':str(source),'blockedRequests':blocked,'scriptErrors':errors,'failedRequests':failures}
                     raise ValueError('HTML 자원 또는 스크립트 오류가 있습니다. 입력 폴더 안의 로컬 자원으로 작성하세요.')
@@ -195,7 +203,8 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
                             image = (root/unquote(src)).resolve(strict=True)
                             if not image.is_relative_to(root) or not image.is_file():
                                 raise ValueError('이미지 파일이 입력 HTML 폴더 밖에 있습니다.')
-                            hashes.setdefault(str(image), digest(image))
+                            if str(image) not in hashes:
+                                hashes[str(image)] = digest(image)
                             element['file'] = str(image)
                     if pages and (abs(measured_page['w']-pages[0]['w'])>.5 or abs(measured_page['h']-pages[0]['h'])>.5):
                         raise ValueError('모든 장의 폭과 높이를 동일하게 맞추세요.')

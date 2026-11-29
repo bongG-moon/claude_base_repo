@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,18 @@ class EasyQueryTests(unittest.TestCase):
         self.assertEqual(result['candidates'][0]['column'],'process')
         self.assertEqual(result['candidates'][0]['currentValues'],['WB'])
         self.assertEqual(before,self.store.queries('demo')); connect.assert_not_called()
+
+    def test_first_run_example_executes_and_missing_conditions_are_named_together(self):
+        guide = (ROOT / 'standalone-skills/data-query-demo/SKILL.md').read_text(encoding='utf-8')
+        command = next(line for line in guide.splitlines() if line.startswith('python ') and ' execute --id ' in line)
+        code, result = self.call(*shlex.split(command)[shlex.split(command).index('execute'):])
+        self.assertEqual(code, 0)
+        self.assertTrue(result['complete'])
+        self.assertGreater(result['savedRows'], 0)
+        code, missing = self.call('execute', '--id', '1', '--param', 'process=WB')
+        self.assertNotEqual(code, 0)
+        for name in ('start_date', 'end_date'):
+            self.assertIn(name, missing['message'])
 
     def test_explicit_keep_fixed_registers_and_tests_once(self):
         code,result=self.call('queries','register','--spec',self.spec_file,'--parameters-reviewed')

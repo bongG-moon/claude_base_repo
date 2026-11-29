@@ -1,0 +1,195 @@
+{
+  "date": "2026-11-29",
+  "claude": "2.1.330",
+  "model": "sonnet",
+  "scope": "project",
+  "packages": [
+    {
+      "skill": "asset-factory",
+      "sha256": "5dfc23c308207f25450b223034623397a7cc27af7da569650d1ada1afcd5ffd5",
+      "claudeSeconds": 15.92,
+      "functionalRunZipSha256": "62b5494b36f46bb7223731d0c3f6ee72dcddf97856f247ecb48af395532f9c56",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "data-query-demo",
+      "sha256": "af74714341b3a254169c98ce6934c3651f4458ffb67def17d4bb61e0af25906a",
+      "claudeSeconds": 11.19,
+      "functionalRunZipSha256": "edc62c4d425d193043d3613166e744bae820e0161178522e25bec866fd0d6cb7",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "datalake-query",
+      "sha256": "5210fe08284c59d142b708a499e51e3a53e7abca76fe52e86ad9a0368a552ba2",
+      "claudeSeconds": 11.75,
+      "functionalRunZipSha256": "4d482a8ab3337250b0648e6d4f067fa37be74bf78293d7fc524e4b3410e39d74",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "ehub-query",
+      "sha256": "4628f7ca5f539fe564d7f0cb98522d31d1006dc057aee199da8445ebc62d85ef",
+      "claudeSeconds": 9.63,
+      "functionalRunZipSha256": "b1d656766b8f089c064e5f7f8a1492a93cb662fc04e46ee8ca72b1f5411e7d5c",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "excel-to-pipeline",
+      "sha256": "505ac8882ab6abb424559867f3eaf93e4045ef50339e2cb4b8a7dde70d90d3f1",
+      "claudeSeconds": 18.6,
+      "functionalRunZipSha256": "555eb7e6f974c8601c5f9c53a7138e870b14c3c58ec40bfb1db69aa73a4d1004",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "fast-anything",
+      "sha256": "cbd22742b3318c92631a9b73e86247e6f4f3cdacb055d99632506cc2b88b2215",
+      "claudeSeconds": 19.9,
+      "functionalRunZipSha256": "2482753ff16d64ef02774e836c6a4bc1600a8475b1167913a7a1ea97a41734c8",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "file-organizer",
+      "sha256": "cc9f7db356f4e620424088228e4c0fe354950cffdf7bd24a5fac227fd939f703",
+      "claudeSeconds": 17.84,
+      "functionalRunZipSha256": "5d90fba8a6158489d9fdce3430211b18c3982aefde91a14b0bfec27252cab373",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "find-skills",
+      "sha256": "2f92c0fa1c1b405d05aff274f17dd0297893f8e25f76a87a58e029c6eb93be35",
+      "claudeSeconds": 12.06,
+      "functionalRunZipSha256": "cb022e68979b6d353ac8e8c645e60b34f19a6f640e20e3e3efc2d8c24c4ad343",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "html-report",
+      "sha256": "b8f33a94660a1519e941331837f07d377685dad3da720179cfd457c5dff41a57",
+      "claudeSeconds": 34.26,
+      "functionalRunZipSha256": "5af55fa59d3e0f4b866b7bceca29ac2c8eee015ae22a5db2d86d544433b6e568",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "huashu-presentation",
+      "sha256": "99a2eb0abc9c2d708e190f5015e12bcab04202aa3180488feaa633a97c7e5511",
+      "claudeSeconds": 32.01,
+      "functionalRunZipSha256": "0c3cb620440862c24b5c23b37a4ecec8955f0e63095bbd7f57a52eb3976e41d1",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "karpathy-guidelines",
+      "sha256": "f32b88299d5c958204184ca59094345835d92c7188f93425b129ad9fc2af2582",
+      "claudeSeconds": 13.64,
+      "functionalRunZipSha256": "72c95da0ef0e1cdd2ea4f00793e5295055fe78a5d4c8bf05e0e47bf7a6995ef8",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "oracle-query",
+      "sha256": "8ee2039b7b2a0ff27d8e45ffce0a1589ef6afd1b4352316b773031463b3bc092",
+      "claudeSeconds": 10.05,
+      "functionalRunZipSha256": "4028c6be2a3a16d4ef3260edcab9a18b582859e86995a42f2e4c9d9d7a5510cf",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "personal-knowledge",
+      "sha256": "b539a738f9c394cbd468049dec5c51bfe20aa45b88e3d254826dab1dd5fdac52",
+      "claudeSeconds": 13.84,
+      "functionalRunZipSha256": "162a763f09f059e9accc59636fcf3b091eb68e6222fd820f23ea0bf0a07f1f82",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "personal-memory",
+      "sha256": "c6b2e1c3209ca90bd8b13eba3ea4af6d58a3dabdff1ce451c1497f8a0511313e",
+      "claudeSeconds": 10.82,
+      "functionalRunZipSha256": "fd3505b48fa125c52812bcb325a01a13163daf3b40d79fd853a6075e8eb64a46",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "presentation",
+      "sha256": "c824d46cca1b84b390bdaddbb26250fcd066a1de5523d8c0cfae8a5f08083e0b",
+      "claudeSeconds": 41.24,
+      "functionalRunZipSha256": "cc9a6302737e02d8a146a6597dc9ce10f23e81ba7fbabc4cc65f89973e769f54",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "web-api-discovery",
+      "sha256": "2f1b94895d72f75f9ddff4a63fff84c6f10d0427ec32f43d74bad4d57e37e5eb",
+      "claudeSeconds": 9.39,
+      "functionalRunZipSha256": "a3a59180f7e1cfad484d45e3c2e8c89c7969031c43a576fb637ec7692642150e",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "web-interface",
+      "sha256": "468df70e67f9326a65d1e394838ff2cddf6bb94adefa68b44aa11f578c539d3f",
+      "claudeSeconds": 23.2,
+      "functionalRunZipSha256": "4e3dd61b7a95e4dc69e8951c347ecc744f4dcf055f08aad9fa13bf814ac5105d",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "website-rebuild",
+      "sha256": "e912d36d65cfcad8b936e68eea1565a168ccdeb6a253590748ac41e5a22370da",
+      "claudeSeconds": 48.48,
+      "functionalRunZipSha256": "88219082a04442a1ca29f83ae674fcecb08331a01ef23720452e65e03e51e934",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    },
+    {
+      "skill": "work-context-catalog",
+      "sha256": "b361ffb398730918e615e480c4da6b906116d880c1fc1dddf36e58b2689fbf35",
+      "claudeSeconds": 29.49,
+      "functionalRunZipSha256": "193386a0b8a8060ca0834ec1350aa24be50891fbc12336ffdbfa65bb9a2f9b0a",
+      "sameRuntimeContents": true,
+      "finalInstallSkillCall": true
+    }
+  ],
+  "implicitSelection": [
+    {
+      "requestType": "presentation",
+      "selected": [
+        "presentation"
+      ]
+    },
+    {
+      "requestType": "data-query-demo",
+      "selected": [
+        "data-query-demo"
+      ]
+    },
+    {
+      "requestType": "fast-anything",
+      "selected": [
+        "fast-anything"
+      ]
+    },
+    {
+      "requestType": "find-skills",
+      "selected": [
+        "find-skills"
+      ]
+    }
+  ],
+  "localFiles": {
+    "Huashu_편집형_예제.pptx": "8cfd283f8089528f29682dc706c6d5b5e4e1fa5d634ccc528923c280b9a3c25c",
+    "검색_화면.html": "1eabf43bf8b066132768d6a205b713849cf68e47b5271817f1a0f1365ec1b4e4",
+    "주간_생산_실적.html": "76d137d5676005f5de27df5566e1f644418930cc8d8e0134073663e899b79e93",
+    "팀장_발표.html": "f9d388215573cee615f2eb79cdd9492b307c8a40942e9d267f9011220726fe7d",
+    "화면_재현.html": "e3c5d855d9c332c69375d8d628668071d00f1447435fb64216a73a3b1cf4c7ca",
+    "화면_재현_실행.png": "bf83ee5023446e483cb375a3e462fbeabadb3d0f24b0ad94a4505a2b05285d96",
+    "화면_재현_참고.png": "467754c276e896e74310c744a77434272eacb8be1a2840a97838700d7a7ce160"
+  }
+}

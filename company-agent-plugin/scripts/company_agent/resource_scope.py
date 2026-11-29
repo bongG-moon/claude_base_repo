@@ -22,9 +22,10 @@ def scope_metadata(selection: str, project: Path | None = None) -> dict:
 
 
 def safe(path: Path) -> Path:
+    from .paths import local_io_path
     from .skill_registry import _no_reparse
     path = path.absolute()
-    _no_reparse(path)
+    _no_reparse(local_io_path(path))
     return path
 
 

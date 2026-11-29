@@ -2,10 +2,9 @@
   "upstreamName": "Huashu Design",
   "author": "alchaincyf (花叔 / 花生)",
   "repository": "https://github.com/alchaincyf/huashu-design",
-  "commit": "b2460b031c33ff32d2bf3b97263527daa231e4de",
+  "commit": "59065698ad63f87ea1532c126c87f488d4f93fd6",
   "license": "MIT",
   "licenseFile": "LICENSE",
-  "sourceArchiveSha256": "957b269d5d0f045eae2d48bf3ffd950f55b1ea5e19bf5fa9fd1d06bb3f6325c7",
   "scope": "Korean presentation-focused subset; not the complete upstream skill or an official upstream release",
   "runtimeImports": [
     "Python standard library",
@@ -43,18 +42,18 @@
     {
       "path": "SKILL.md.txt",
       "sourcePath": "SKILL.md",
-      "bytes": 16840,
-      "sha256": "a6c9beaa87d182b93792d3d0e7a212b9af28d54d89d7e1784c323b7a5cf479f7",
-      "gitBlobSha1": "fa3139d14e2bc3d80d060e38e553d15c2dea7de9",
+      "bytes": 21708,
+      "sha256": "b7cbdeccff28c339673457bcab7cc5a8961b45cef65f1dda32e3f8b27b370bde",
+      "gitBlobSha1": "236a40a455dccc4f36228955a76279fed187cb6e",
       "purpose": "Unmodified original entry retained as provenance, not active instructions",
       "modified": false
     },
     {
       "path": "scripts/pptx_from_rendered.py",
       "sourcePath": "scripts/pptx_from_rendered.py",
-      "bytes": 29623,
-      "sha256": "9c81eac40cafcbd0c213267a0c37419c7fe16811a4da9aa7e3b9bc707aa50315",
-      "gitBlobSha1": "1e04de08b17d558146826df80e64e192a94f9c59",
+      "bytes": 29656,
+      "sha256": "8e0ebb7b7e02ba25f7e849559b5af913b2e6f6985993c6b3f6794afae0da30b3",
+      "gitBlobSha1": "5babc5cca9f1e19d3b358422f32680f6d297f16d",
       "purpose": "Unmodified rendered-HTML PPTX engine used by adapter",
       "modified": false
     },
@@ -88,29 +87,30 @@
     {
       "path": "references/slide-decks.md.txt",
       "sourcePath": "references/slide-decks.md",
-      "bytes": 36181,
-      "sha256": "f7c67305f9f169c6ce86bb35ddf5fd0b95bd543822f7aa0e27f0f66bbd95ac05",
-      "gitBlobSha1": "c0c5d9b993e3cdd2dbb294f054619f293e4e98af",
+      "bytes": 36193,
+      "sha256": "e279295d8b135aed36df02cc8c4afc99b844b96d3ea2514a278e4601232da502",
+      "gitBlobSha1": "b63c54f6c32d38d56a5db5979ae812bf9557ae78",
       "purpose": "Original authoring and architecture reference, historic alternatives retained",
       "modified": false
     },
     {
       "path": "references/workflow.md.txt",
       "sourcePath": "references/workflow.md",
-      "bytes": 10921,
-      "sha256": "b10d3e6702deffef717fbfc10851e9517fa274d4179967f60fc6ca0c0203648e",
-      "gitBlobSha1": "b437756ce839891f98b05642babe93f8da2e3882",
+      "bytes": 11857,
+      "sha256": "265f528b77c9f72fc6b584d92965546523312630264b80260611a861f1f69f86",
+      "gitBlobSha1": "28ccd5cf62c146da4f6bc472939050fad17400a5",
       "purpose": "Original design process reference",
       "modified": false
     },
     {
       "path": "references/design-context.md.txt",
       "sourcePath": "references/design-context.md",
-      "bytes": 6704,
-      "sha256": "93a7e6be5f6cb29076d3651747d5033701362ddd03283b1ddf11b105757430b6",
-      "gitBlobSha1": "12adeb06d8834e0c9ba934a62b95330c39d33cd2",
+      "bytes": 6737,
+      "sha256": "a95c61bf84373a56a3ced3a8662a31033e4347231d0306a212f38d78c4eaab8f",
+      "gitBlobSha1": "7cff7106f41fc05e52f1d782901587cbcc16dac3",
       "purpose": "Original reference observation process",
       "modified": false
     }
-  ]
+  ],
+  "sourceTreeSha": "aa00c6912c866363e7004f4603220142b3fc4cb7"
 }

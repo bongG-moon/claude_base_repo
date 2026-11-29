@@ -13,7 +13,7 @@ from typing import Any
 
 from .frontmatter import MarkdownDocument, dump_frontmatter, parse_frontmatter_text
 from .knowledge import SECRET_PATTERNS, auto_title_slug
-from .paths import atomic_write_json, atomic_write_text, ensure_user_layout, load_json
+from .paths import atomic_write_json, atomic_write_text, ensure_user_layout, load_json, local_io_path, local_resolved
 
 
 MEMORY_KINDS = {"preference", "work_context", "convention"}
@@ -70,7 +70,7 @@ def _memory_locked(root: Path):
     from .state import _interprocess_lock, _thread_lock_for
     from .resource_scope import safe
     lock = safe(root / 'memory/write.lock')
-    with _thread_lock_for(lock), _interprocess_lock(lock):
+    with _thread_lock_for(lock), _interprocess_lock(local_io_path(lock)):
         yield
 
 
@@ -148,9 +148,10 @@ def _safe_memory_path(path: Path, item_root: Path) -> bool:
     try:
         from .resource_scope import safe
         safe(path)
-        return (not path.is_symlink()
-                and not getattr(path, "is_junction", lambda: False)()
-                and path.resolve().parent == item_root.resolve())
+        io = local_io_path(path)
+        return (not io.is_symlink()
+                and not getattr(io, "is_junction", lambda: False)()
+                and local_resolved(path).parent == local_resolved(item_root))
     except (OSError, ValueError):
         return False
 
@@ -158,12 +159,13 @@ def _safe_memory_path(path: Path, item_root: Path) -> bool:
 def _read_memory_document(path: Path, item_root: Path) -> MarkdownDocument:
     if not _safe_memory_path(path, item_root):
         raise ValueError("unsafe memory path")
-    info = path.stat()
+    io = local_io_path(path)
+    info = io.stat()
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_MEMORY_FILE_BYTES:
         raise ValueError("memory file exceeds the bounded read limit")
     # Limit the actual read as well as the stat check, including a file that
     # grew between those operations. Oversized originals are never truncated.
-    with path.open("rb") as stream:
+    with io.open("rb") as stream:
         raw_bytes = stream.read(MAX_MEMORY_FILE_BYTES + 1)
     if len(raw_bytes) > MAX_MEMORY_FILE_BYTES:
         raise ValueError("memory file exceeds the bounded read limit")
@@ -261,7 +263,8 @@ def compact_memory(root: Path) -> dict[str, int]:
     """Refresh a deduplicated derived catalog; never edit or delete originals."""
     layout = ensure_user_layout(root)
     entries = []
-    files = sorted(layout["memory_items"].glob("*.md"))
+    items = layout["memory_items"]
+    files = sorted(items / path.name for path in local_io_path(items, reserve=5).glob("*.md"))
     counts = {"scanned": len(files), "active": 0, "unique": 0, "duplicates": 0, "ignored": 0}
     seen: set[str] = set()
     for path in files:
@@ -281,7 +284,7 @@ def compact_memory(root: Path) -> dict[str, int]:
                 "id": document.metadata.get("id"),
                 "kind": document.metadata.get("kind"),
                 "title": document.metadata.get("title"),
-                "path": str(path.resolve()),
+                "path": str(local_resolved(path)),
                 "revision": document.metadata.get("revision", 1),
                 "content_hash": fingerprint,
             }
@@ -353,10 +356,10 @@ def _upsert_memory(spec: dict[str, Any], root: Path, *, expected_revision: int |
     if not MEMORY_ID_PATTERN.fullmatch(identifier) or len(identifier) > 160:
         raise ValueError("invalid memory id")
     path = layout["memory_items"] / f"{_slug(identifier)}.md"
-    if not spec.get("id") and not path.exists():
+    if not spec.get("id") and not local_io_path(path).exists():
         legacy_id = f"memory.{kind}.{_slug(title)}"
         legacy_path = layout["memory_items"] / f"{_slug(legacy_id)}.md"
-        if legacy_path.exists():
+        if local_io_path(legacy_path).exists():
             try:
                 legacy = _read_memory_document(legacy_path, layout["memory_items"])
             except (OSError, UnicodeError, ValueError, TypeError):
@@ -368,7 +371,7 @@ def _upsert_memory(spec: dict[str, Any], root: Path, *, expected_revision: int |
         raise ValueError("unsafe memory path")
     revision = 1
     old = None
-    if path.exists():
+    if local_io_path(path).exists():
         old = _read_memory_document(path, layout["memory_items"])
         if (old.metadata.get('id') != identifier or type(old.metadata.get('revision', 1)) is not int
                 or old.metadata.get('revision', 1) < 1):
@@ -411,8 +414,8 @@ def _upsert_memory(spec: dict[str, Any], root: Path, *, expected_revision: int |
         snapshot = layout["memory_versions"] / datetime.now().strftime("%Y%m%d-%H%M%S-%f") / path.name
         from .resource_scope import safe
         safe(snapshot)
-        snapshot.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, snapshot)
+        local_io_path(snapshot.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(local_io_path(path), local_io_path(snapshot))
         snapshot_receipt = safe(snapshot.with_suffix('.receipt.json'))
         atomic_write_json(snapshot_receipt, {'schemaVersion': 1, 'memoryId': identifier,
                                            'revision': old.metadata.get('revision', 1),
@@ -425,7 +428,7 @@ def _upsert_memory(spec: dict[str, Any], root: Path, *, expected_revision: int |
     result = _memory_receipt(path, layout['memory_items'], changed=True, operation=operation,
                              expected_text=rendered, restored_from=restored_from)
     ledger = layout["ledger"] / "memory.jsonl"
-    with ledger.open("a", encoding="utf-8", newline="\n") as stream:
+    with local_io_path(ledger).open("a", encoding="utf-8", newline="\n") as stream:
         stream.write(
             json.dumps(
                 {
@@ -465,7 +468,9 @@ def _search_memory_scored(root: Path, query: str, limit: int) -> list[tuple[int,
     tokens = _query_tokens(query_text)
     matchers = _query_matchers(tokens)
     scored: list[tuple[int, dict[str, Any]]] = []
-    for path in sorted(layout["memory_items"].glob("*.md")):
+    items = layout["memory_items"]
+    for entry in sorted(local_io_path(items, reserve=5).glob("*.md")):
+        path = items / entry.name
         document = _load_safe_memory(path, layout["memory_items"])
         if document is None:
             continue

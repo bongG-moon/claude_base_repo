@@ -19,13 +19,15 @@ from company_agent import cli
 from company_agent.frontmatter import load_markdown
 from company_agent.memory import MemoryConflict, search_memory, upsert_memory
 from company_agent.memory_history import memory_history, restore_memory
+from company_agent.paths import local_io_path
 from company_agent.resource_scope import selected_root
 
 
 class MemoryReceiptsTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='memory receipt 한글 ')
-        self.base = Path(self.temp.name)
+        temp_root = Path(tempfile.gettempdir())
+        self.temp = tempfile.TemporaryDirectory(prefix='memory receipt 한글 ', dir=local_io_path(temp_root, reserve=260))
+        self.base = temp_root / Path(self.temp.name).name
         self.root = self.base / 'state'
         self.project = self.base / 'A'
         self.other = self.base / 'B'
@@ -86,17 +88,24 @@ class MemoryReceiptsTests(unittest.TestCase):
         self.assertEqual('개인 전체', self.call('search', '', scope='personal')[1]['results'][0]['scopeLabel'])
 
     def test_changed_revision_hash_and_change_id_noop_are_truthful(self):
-        _, first = self.upsert()
-        raw = Path(first['path']).read_bytes()
+        if os.name == 'nt' and len(str(self.root)) < 185:
+            self.root /= 's' * (185 - len(str(self.root)))
+        code, first = self.upsert()
+        self.assertEqual(code, 0, first)
+        self.assertEqual(Path(first['path']).anchor, self.base.anchor)
+        raw = local_io_path(Path(first['path'])).read_bytes()
         _, same = self.upsert()
         self.assertFalse(same['changed'])
         self.assertEqual(first['changeId'], same['changeId'])
-        self.assertEqual(raw, Path(first['path']).read_bytes())
+        self.assertEqual(raw, local_io_path(Path(first['path'])).read_bytes())
         code, updated = self.checked_update(first, '설명 다음에 표를 쓴다.')
         self.assertEqual(0, code)
         self.assertEqual(2, updated['revision'])
         self.assertTrue(updated['changed'])
         self.assertNotEqual(first['sha256'], updated['sha256'])
+        code, history = self.call('history', '--id', self.spec['id'])
+        self.assertEqual(0, code, history)
+        self.assertEqual('hash-matched', history['versions'][0]['integrity'])
 
     def test_blind_update_requires_both_expected_values_and_preserves_file(self):
         _, first = self.upsert()
@@ -176,11 +185,20 @@ class MemoryReceiptsTests(unittest.TestCase):
                 memory_history(self.root, identifier)
         outside = self.base / 'outside'
         outside.mkdir()
-        self.root.mkdir()
+        if os.name == 'nt' and len(str(self.root)) < 246:
+            self.root /= 'r' * (246 - len(str(self.root)))
+        local_io_path(self.root).mkdir(parents=True)
+        link = local_io_path(self.root / 'memory')
         try:
-            (self.root / 'memory').symlink_to(outside, target_is_directory=True)
+            link.symlink_to(outside, target_is_directory=True)
         except OSError:
-            self.skipTest('Symbolic link creation requires host privilege')
+            if os.name != 'nt':
+                self.skipTest('Symbolic link creation requires host privilege')
+            import _winapi
+            try:
+                _winapi.CreateJunction(str(outside), str(link))
+            except OSError:
+                self.skipTest('Host does not allow creating a test directory link')
         with self.assertRaises(ValueError):
             upsert_memory(self.spec, self.root)
         self.assertEqual([], list(outside.iterdir()))

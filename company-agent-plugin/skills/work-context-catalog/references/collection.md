@@ -1,5 +1,7 @@
 # 수집 범위와 결과 계약
 
+아래 호출 메타데이터와 자산 중심 상세 흐름은 기존 인벤토리 계약입니다. 지정한 업무 폴더와 세션을 함께 읽을 때는 새 업무 지식도 작성합니다. 연결된 문서와 제한된 호출 및 응답 근거를 사용하며 보고서와 Markdown에 각 항목의 근거 위치를 표시합니다. 이 분석에서 사용하는 원문 발췌는 기존 `catalog.json`에 넣지 않습니다. [업무 지식과 근거 확인](knowledge-analysis.md)을 참고합니다.
+
 ## 구조 찾기
 
 MD 자산은 명시한 `--root`, `--profile-root`, `--state-root` 안에서 탐색한다. 프로젝트의 CLAUDE.md·AGENTS.md, skills 하위 SKILL.md, memory·knowledge·learning 경로의 Markdown과 일반 MD를 구분한다. 설정 JSON은 이름만 기록한다. 관리형 기억·지식 JSON도 존재 위치만 기록하며 본문 형식은 미지원으로 표시한다. Company Agent 외의 일반 Markdown 기반 환경도 같은 방식으로 처리한다.

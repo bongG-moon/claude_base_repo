@@ -20,10 +20,49 @@ from install_scope import select_scope
 LEGACY_PREFIX = "square-company-"
 LEGACY_PACKAGE_PREFIX = "company.skills."
 SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+LONG_PATH_PREFIX = "\\\\?\\"
 
 
 class InstallError(ValueError):
     """An install condition the user can resolve without changing their profile."""
+
+
+def ordinary_path(path: Path) -> Path:
+    """Use ordinary paths for comparisons and messages, including tempfile results."""
+    text = str(path)
+    if os.name == "nt" and text.startswith(LONG_PATH_PREFIX) and re.match(r"[a-zA-Z]:\\", text[4:]):
+        return Path(text[4:])
+    return path
+
+
+def io_path(path: Path, *, subtree: bool = False) -> Path:
+    """Enable long I/O only for ordinary absolute local drive paths.
+
+    A directory may be short while its temporary children exceed MAX_PATH.
+    Never promote a device, UNC, relative or Win32-normalized name into the
+    verbatim namespace, where it could address a different filesystem object.
+    """
+    if os.name != "nt" or not path.is_absolute() or not re.fullmatch(r"[A-Za-z]:", path.drive):
+        return path
+    if not subtree:
+        text = str(path)
+        if len(text) < 120 or (len(text) < 240 and len(text.encode("utf-16-le", errors="surrogatepass")) < 480):
+            return path
+    for part in path.parts[1:]:
+        if (part.endswith((".", " ")) or any(c in '<>:"|?*' or ord(c) < 32 for c in part)
+                or re.fullmatch(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])", part.split(".", 1)[0].rstrip(), re.I)):
+            return path
+    return Path(LONG_PATH_PREFIX + str(path))
+
+
+def checked_input(path: Path) -> Path:
+    """Accept ordinary paths or their equivalent local form, never device targets."""
+    if os.name == "nt" and str(path).startswith((LONG_PATH_PREFIX, "\\\\.\\", "\\??\\", "\\\\??\\")):
+        ordinary = ordinary_path(path)
+        if ordinary == path or io_path(ordinary, subtree=True) != path:
+            raise InstallError("일반 파일시스템 경로를 지정해 주세요.")
+        return ordinary
+    return path
 
 
 def reject_links(path: Path) -> None:
@@ -31,7 +70,7 @@ def reject_links(path: Path) -> None:
     absolute = Path(os.path.abspath(path))
     for part in [*reversed(absolute.parents), absolute]:
         try:
-            info = part.lstat()
+            info = io_path(part).lstat()
         except FileNotFoundError:
             continue
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
@@ -71,11 +110,11 @@ def safe_relative(raw: str) -> PurePosixPath:
 
 def verified_package(source: Path):
     reject_links(source)
-    if not source.is_dir():
+    if not io_path(source).is_dir():
         raise InstallError("압축을 푼 패키지 폴더가 없습니다.")
     manifest_path = source / "PACKAGE_CONTENTS.json"
     reject_links(manifest_path)
-    raw_manifest = manifest_path.read_bytes()
+    raw_manifest = io_path(manifest_path).read_bytes()
     manifest = read_json(raw_manifest)
     records = manifest.get("files") if isinstance(manifest, dict) else None
     if not isinstance(records, dict) or not records:
@@ -94,9 +133,10 @@ def verified_package(source: Path):
             raise InstallError(f"SHA-256 검사값이 올바르지 않습니다: {name}")
         path = source.joinpath(*relative.parts)
         reject_links(path)
-        if not path.is_file():
+        native_path = io_path(path)
+        if not native_path.is_file():
             raise InstallError(f"필수 파일이 없습니다: {name}")
-        data = path.read_bytes()
+        data = native_path.read_bytes()
         if hashlib.sha256(data).hexdigest() != expected.lower():
             raise InstallError(f"파일이 배포 당시와 다릅니다. 새 ZIP을 다시 받아 주세요: {name}")
         files[name] = data
@@ -133,13 +173,13 @@ def reject_related_install(skills_root: Path, name: str, package_id: str) -> Non
         return
     related = skills_root / related_name
     reject_links(related)
-    if not os.path.lexists(related):
+    if not os.path.lexists(io_path(related)):
         return
     metadata_path = related / "ai-square.json"
     reject_links(metadata_path)
     installed_id = None
     try:
-        with metadata_path.open("rb") as stream:
+        with io_path(metadata_path).open("rb") as stream:
             raw = stream.read(65_537)
         if len(raw) <= 65_536:
             metadata = read_json(raw)
@@ -167,29 +207,32 @@ def clean_staging(staging: Path, skills_root: Path, identity) -> None:
     if staging.parent != skills_root or not staging.name.startswith(".square-install-"):
         raise InstallError("임시 경로의 범위가 달라 자동 정리를 중단했습니다.")
     reject_links(staging)
-    info = staging.stat()
+    native_staging = io_path(staging, subtree=True)
+    info = native_staging.stat()
     if (info.st_dev, info.st_ino) != identity:
         raise InstallError("임시 폴더가 변경되어 자동 정리를 중단했습니다.")
-    for path in staging.rglob("*"):
-        reject_links(path)
-    shutil.rmtree(staging)
+    for path in native_staging.rglob("*"):
+        reject_links(ordinary_path(path))
+    shutil.rmtree(native_staging)
 
 
 def install(source: Path, *, scope=None, project_dir=None, yes=False, dry_run=False,
             interactive=None, ask=input, environ=None):
     interactive = sys.stdin.isatty() if interactive is None else interactive
     # The shared distribution helper is always called before any installation write.
-    selection = select_scope(scope, project_dir, interactive=interactive, ask=ask)
+    project_path = checked_input(Path(project_dir).expanduser()) if project_dir else None
+    scope_project = io_path(project_path.absolute()) if project_path else project_dir
+    selection = select_scope(scope, scope_project, interactive=interactive, ask=ask)
     environ = os.environ if environ is None else environ
     selected = selection["scope"]
     if selected == "project":
-        lexical_base = Path(project_dir or Path.cwd()).expanduser()
+        lexical_base = project_path or checked_input(Path.cwd())
         reject_links(lexical_base)
-        config_root = Path(selection["baseDirectory"]) / ".claude"
+        config_root = ordinary_path(Path(selection["baseDirectory"])) / ".claude"
     else:
         configured = environ.get("CLAUDE_CONFIG_DIR", "")
         if configured:
-            config_root = Path(configured).expanduser()
+            config_root = checked_input(Path(configured).expanduser())
             if not config_root.is_absolute():
                 raise InstallError("CLAUDE_CONFIG_DIR는 절대 경로여야 합니다. 설정을 임의로 바꾸지 않습니다.")
         else:
@@ -197,14 +240,14 @@ def install(source: Path, *, scope=None, project_dir=None, yes=False, dry_run=Fa
     reject_links(config_root)
     skills_root = Path(os.path.abspath(config_root / "skills"))
     reject_links(skills_root)
-    source = Path(os.path.abspath(source))
+    source = Path(os.path.abspath(checked_input(source)))
     name, package_id, files = verified_package(source)
     target = skills_root / name
     reject_links(target)
     print(f"설치 범위: {'현재 디렉토리(프로젝트)' if selected == 'project' else '내 계정 전역'}")
     print(f"설치 위치: {target}")
     print(f"패키지: {package_id} / {len(files)}개 파일")
-    if os.path.lexists(target):
+    if os.path.lexists(io_path(target)):
         raise InstallError(f"이미 설치된 폴더가 있어 덮어쓰지 않습니다: {target}\n기존 폴더를 별도 위치에 직접 백업한 뒤 대상 폴더를 비우지 말고 이동하고 다시 실행하세요.")
     reject_related_install(skills_root, name, package_id)
     if dry_run:
@@ -219,40 +262,40 @@ def install(source: Path, *, scope=None, project_dir=None, yes=False, dry_run=Fa
             raise InstallError("설치를 취소했습니다. 파일을 변경하지 않았습니다.")
     # Recheck immediately before writes; existing settings and profiles are never edited.
     reject_links(skills_root)
-    if os.path.lexists(target):
+    if os.path.lexists(io_path(target)):
         raise InstallError("다른 작업이 설치 대상 폴더를 만들었습니다. 기존 폴더를 보존하고 중단합니다.")
     reject_related_install(skills_root, name, package_id)
-    skills_root.mkdir(parents=True, exist_ok=True)
+    io_path(skills_root).mkdir(parents=True, exist_ok=True)
     reject_links(skills_root)
-    staging = Path(tempfile.mkdtemp(prefix=".square-install-", dir=skills_root))
-    created = staging.stat()
+    staging = ordinary_path(Path(tempfile.mkdtemp(prefix=".square-install-", dir=io_path(skills_root, subtree=True))))
+    created = io_path(staging).stat()
     identity = (created.st_dev, created.st_ino)
     try:
         for relative, data in files.items():
-            destination = staging.joinpath(*PurePosixPath(relative).parts)
+            destination = io_path(staging.joinpath(*PurePosixPath(relative).parts))
             destination.parent.mkdir(parents=True, exist_ok=True)
             with destination.open("xb") as handle:
                 handle.write(data)
         reject_links(skills_root)
-        if os.path.lexists(target):
+        if os.path.lexists(io_path(target)):
             raise InstallError("설치 대상이 이미 생겨 중단했습니다. 기존 파일은 덮어쓰지 않았습니다.")
         # Windows may briefly lock newly written files. Retry the same atomic
         # rename only, never copy over a target or alter permissions/settings.
         for attempt in range(3):
             reject_links(skills_root)
-            if os.path.lexists(target):
+            if os.path.lexists(io_path(target)):
                 raise InstallError("설치 대상이 이미 생겨 중단했습니다. 기존 파일은 덮어쓰지 않았습니다.")
             reject_related_install(skills_root, name, package_id)
             try:
                 # Windows rename fails if target exists, even an empty folder.
-                os.rename(staging, target)
+                os.rename(io_path(staging), io_path(target))
                 break
             except PermissionError as error:
                 if getattr(error, 'winerror', None) not in {5, 32, 33} or attempt == 2:
                     raise
                 time.sleep(0.1 * (attempt + 1))
     finally:
-        if os.path.lexists(staging):
+        if os.path.lexists(io_path(staging)):
             clean_staging(staging, skills_root, identity)
     print("설치했습니다. Claude에서 스킬 목록을 다시 확인하세요. 설정·후크·MCP·기억·의존성은 변경하지 않았습니다.")
     return {"status": "installed", "scope": selected, "target": str(target), "packageId": package_id}
@@ -269,6 +312,11 @@ def main(argv=None) -> int:
         install(Path(__file__).parent, scope=args.scope, project_dir=args.project_dir,
                 yes=args.yes, dry_run=args.dry_run)
     except (OSError, ValueError, EOFError, KeyboardInterrupt) as error:
+        if isinstance(error, OSError):
+            for key in ("filename", "filename2"):
+                name = getattr(error, key, None)
+                if isinstance(name, str) and name.startswith(LONG_PATH_PREFIX):
+                    setattr(error, key, str(ordinary_path(Path(name))))
         print(f"설치하지 못했습니다: {error}", file=sys.stderr)
         return 2
     return 0

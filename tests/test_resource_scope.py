@@ -12,7 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'company-agent-plugin/scripts'))
 from company_agent import cli
-from company_agent.asset_factory import create_asset
+from company_agent.asset_factory import create_asset, _resolve_receipt_path, _write_receipt
+from company_agent.paths import local_io_path, load_json
 from company_agent.memory import search_scoped_memory, render_memory_context, MAX_MEMORY_RESULTS, upsert_memory, _load_safe_memory
 from company_agent.resource_scope import destinations, selected_root, search_knowledge
 from company_agent.skill_registry import inventory_skills
@@ -21,8 +22,9 @@ from company_agent.workspace_api import WorkspaceService
 
 class ResourceScopeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='scope 한글 ')
-        self.base = Path(self.tmp.name)
+        temp_root = Path(tempfile.gettempdir())
+        self.tmp = tempfile.TemporaryDirectory(prefix='scope 한글 ', dir=local_io_path(temp_root, reserve=260))
+        self.base = temp_root / Path(self.tmp.name).name
         self.a, self.b, self.state, self.config = [self.base/n for n in ('A', 'B', 'state', 'config')]
         self.a.mkdir(); self.b.mkdir(); self.config.mkdir()
         self.env = patch.dict(os.environ, {'COMPANY_AGENT_SCOPE':'User','CLAUDE_CONFIG_DIR':str(self.config),
@@ -178,6 +180,24 @@ class ResourceScopeTests(unittest.TestCase):
         self.assertEqual(1,len(self.service.snapshot('project-memory')['knowledge']['items']))
         self.assertEqual([],search_knowledge(self.state,self.a,'산식',10))
 
+    def test_deep_existing_asset_reads_only_its_own_receipt(self):
+        root = self.base / 'registered-tools'
+        if os.name == 'nt' and len(str(root)) < 232:
+            root /= 't' * (232 - len(str(root)))
+        receipt = _write_receipt({'config': self.config}, root, 'script-runtime', 'script-tool',
+                                 'counter', 'synthetic-hash', {})
+        if os.name == 'nt':
+            self.assertGreater(len(str(receipt)), 260)
+        self.assertEqual(self.base.anchor, receipt.anchor)
+        for supplied in (receipt.name, receipt):
+            resolved = _resolve_receipt_path(root, supplied)
+            self.assertEqual(receipt, resolved)
+            self.assertEqual('counter', load_json(resolved)['assetName'])
+        outside = self.base / 'other.json'
+        outside.write_text('{}', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'under this asset'):
+            _resolve_receipt_path(root, outside)
+
     def test_project_tool_create_validate_activate_run_keeps_its_scope(self):
         spec=self.base/'tool.json'
         spec.write_text(json.dumps({'type':'script-tool','name':'scope-counter','description':'가상 행 계산',
@@ -197,7 +217,9 @@ class ResourceScopeTests(unittest.TestCase):
         active=call(['activate-tool','--name','scope-counter','--receipt',receipt['receipt']])
         skill=(Path(active['skill'])/'SKILL.md').read_text(encoding='utf-8')
         bound=selected_root(self.state,self.a,'project')
-        self.assertIn('--state-root "'+bound.as_posix()+'"',skill)
+        self.assertIn('--state-root "', skill)
+        bound_argument = skill.split('--state-root "', 1)[1].split('"', 1)[0]
+        self.assertEqual(bound, Path(bound_argument))
         self.assertIn('cliCommand',skill)
         self.assertEqual(2,call(['run-tool','--name','scope-counter','--input',str(input_path)])['result']['count'])
         self.assertFalse((self.state/'assets/registry.json').exists())

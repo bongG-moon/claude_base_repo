@@ -4,6 +4,8 @@
 
 ## 최소 구조
 
+여러 도형으로 된 업무 흐름은 관련 박스, 선, 설명을 한 장에서 함께 배치합니다. 수정할 한글은 텍스트 요소로 두고, 장마다 따로 내보내는 대신 전체 HTML을 한 번에 빌드합니다.
+
 ```html
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><title>발표 제목</title>
 <style>

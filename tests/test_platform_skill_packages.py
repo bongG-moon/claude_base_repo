@@ -130,6 +130,18 @@ class PackageUnitTests(unittest.TestCase):
         self.assertIn('allowed-tools:\n  - Read\n  - Grep', result)
         self.assertNotIn('old description', result)
 
+    def test_first_read_is_actionable_and_resolves_packaged_resources(self):
+        original = ('---\nname: original\n---\nDo the task once.\n'
+                    '[guide](references/start.md#steps) [shared](../shared/topic.md) '
+                    '[here](#top) [web](https://example.org/guide)\n'
+                    'python "<스킬 폴더>/scripts/run.py"\n')
+        entry = export.wrapper('demo', {'desc': 'Demo', 'runtimeRequired': False}, original).decode()
+        for literal in ('Do the task once.', '(source/skills/demo/references/start.md#steps)',
+                        '(source/skills/shared/topic.md)', '(#top)', '(https://example.org/guide)',
+                        '${CLAUDE_SKILL_DIR}/source/skills/demo/scripts/run.py'):
+            self.assertIn(literal, entry)
+        self.assertNotIn('source/skills/demo/SKILL.md', entry)
+
     def test_relative_reference_closure_preserves_original_bytes(self):
         tree = self.files()
         tree['company-agent-plugin/skills/demo/SKILL.md'] += b'\n[ref](../shared/reference.md)\n'
@@ -201,7 +213,7 @@ class PackageUnitTests(unittest.TestCase):
         self.assertEqual(set(export.read_tree(base, '.')), {'SKILL.md'})
 
     def test_packaging_normalizes_only_declared_utf8_text_without_editing_sources(self):
-        for name in ('guide.md', 'run.py', 'invoke.ps1', 'LICENSE', 'SOURCE_LICENSE'):
+        for name in ('guide.md', 'run.py', 'export_pptx.cjs', 'invoke.ps1', 'LICENSE', 'SOURCE_LICENSE'):
             path = self.root / name
             original = b'\xef\xbb\xbfline 1\r\nline 2  \r\n'
             path.write_bytes(original)

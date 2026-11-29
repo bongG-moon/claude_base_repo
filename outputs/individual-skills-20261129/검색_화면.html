@@ -1,0 +1,17 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><h1>업무 현황</h1><label>검색 <input id="q"></label><ul><li>완료</li><li>진행</li></ul><p id="empty" role="status"></p>
+<script>
+const q = document.getElementById('q');
+const items = document.querySelectorAll('li');
+const empty = document.getElementById('empty');
+function filterItems() {
+  const term = q.value.trim().toLowerCase();
+  let count = 0;
+  for (const item of items) {
+    item.hidden = !item.textContent.toLowerCase().includes(term);
+    if (!item.hidden) count++;
+  }
+  empty.textContent = count ? '' : '검색 결과가 없습니다.';
+}
+q.addEventListener('input', filterItems);
+window.addEventListener('pageshow', filterItems); // 뒤로 가기로 검색어가 복원된 경우
+</script></html>

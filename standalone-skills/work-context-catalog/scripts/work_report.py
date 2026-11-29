@@ -48,6 +48,52 @@ FOLLOWUP_LINKS = {
     'subject_overlap': '앞선 업무의 대상어와 요청 순서가 일치해 저장 요청을 연결했습니다.',
     'unconfirmed': '앞선 업무와의 연결 근거가 부족하거나 업무 전환이 있어 연결하지 않았습니다.',
 }
+KNOWLEDGE_FIELDS = (
+    ('procedure', '업무 절차'),
+    ('constraints', '제약과 예외'),
+    ('data', '필요 데이터'),
+    ('outputs', '산출물과 완료 기준'),
+)
+KNOWLEDGE_STATUSES = {
+    'observed': '실행 기록',
+    'documented': '지시 또는 문서',
+    'proposed': '해석 후보',
+}
+KNOWLEDGE_SOURCE_KINDS = {
+    'request': '사용자 지시와 정정', 'assistant': 'AI 답변',
+    'tool_call': 'Tool 호출', 'tool_result': 'Tool 결과',
+    'skill': 'Skill 정의', 'markdown': '업무 Markdown',
+}
+KNOWLEDGE_SOURCE_ROLES = {'input': '읽은 자료', 'output': '작성 대상', 'guide': '업무 지침'}
+KNOWLEDGE_SOURCE_STATUSES = {
+    **STATUS, 'observed': '기록에서 확인', 'reference': '현재 파일 참고',
+}
+KNOWLEDGE_COUNTS = (
+    ('scanned_sessions', '확인한 세션'),
+    ('tool_results', '연결한 Tool 결과'),
+    ('linked_skill_sources', '연결한 Skill'),
+    ('linked_document_sources', '연결한 업무 문서'),
+    ('unresolved_artifacts', '연결하지 못한 파일'),
+    ('partial_workflows', '일부만 확인한 업무'),
+    ('flow_branches', '정리한 분기'),
+    ('domain_terms', '정리한 용어'),
+    ('domain_rules', '정리한 업무 지식'),
+)
+KNOWLEDGE_LEAD = ('각 후보는 같은 업무에서 확인한 지시, Tool과 MCP, Skill과 업무 문서를 연결한 결과입니다. '
+                  '실행 기록, 지시 또는 문서에 적힌 내용, 검토가 필요한 해석을 구분합니다.')
+KNOWLEDGE_EMPTY = '해당 항목의 근거를 확인하지 못했습니다.'
+FLOW_LANES = {
+    'observed': '실제 진행 경로',
+    'documented': '지시와 문서에 적힌 경로',
+    'proposed': '검토할 경로 후보',
+}
+DOMAIN_RULE_KINDS = {
+    'decision': '판단 기준',
+    'validation': '검증 기준',
+    'exception': '예외 처리',
+    'method': '업무 방식',
+    'data': '데이터 해석',
+}
 
 
 def normalized_topics(value):
@@ -223,6 +269,211 @@ def _asset_evidence(flow):
     return evidence
 
 
+def _knowledge_sources(work, number):
+    """Number evidence locally so equal source IDs in different work cards stay distinct."""
+    sources = {}
+    for source in work.get('sources', []):
+        key = source.get('id')
+        if key and key not in sources:
+            index = len(sources) + 1
+            sources[key] = (f'근거 {index}', f'knowledge-source-{number}-{index}', source)
+    return sources
+
+
+def _knowledge_facts(work, field, sources):
+    yield from _cited_records(work.get('facts', {}).get(field), 'text', sources)
+
+
+def _cited_records(records, field, sources):
+    if not isinstance(records, list):
+        return
+    for record in records:
+        if not isinstance(record, dict) or not record.get(field) or not isinstance(record.get('refs'), list):
+            continue
+        keys = dict.fromkeys(key for key in record['refs'] if isinstance(key, str) and key in sources)
+        if keys:
+            yield record, [sources[key][:2] for key in keys]
+
+
+def _flow_view(flow, sources, number):
+    """Only render connections to cited, uniquely identified steps."""
+    lanes = {status: [] for status in FLOW_LANES}
+    steps = {}
+    for record, refs in _cited_records(flow.get('steps'), 'text', sources):
+        key = record.get('id')
+        status = record.get('status')
+        if not isinstance(key, str) or not key or key in steps or not isinstance(status, str) or status not in lanes:
+            continue
+        index = len(steps) + 1
+        step = (record, refs, index, f'knowledge-step-{number}-{index}')
+        steps[key] = step
+        lanes[status].append(step)
+    branches = {key: [] for key in steps}
+    branches[''] = []
+    for record, refs in _cited_records(flow.get('branches'), 'condition', sources):
+        paths = list(_cited_records(record.get('paths'), 'action', sources))
+        after = record.get('after')
+        if not isinstance(after, str) or after not in steps:
+            after = ''
+        branches[after].append((record, refs, paths))
+    return lanes, steps, branches
+
+
+def _markdown_citations(record, refs):
+    status = KNOWLEDGE_STATUSES.get(record.get('status'), '검토 필요')
+    links = ', '.join(f'[{ref}](#{target})' for ref, target in refs)
+    return f'({status}, {links})'
+
+
+def _flow_destination(path, steps):
+    target = path.get('target')
+    return steps.get(target) if isinstance(target, str) else None
+
+
+def _flow_branch_markdown(branch, steps, prefix=''):
+    record, refs, paths = branch
+    lines = [prefix + '- **분기** ' + md(record['condition']) + ' ' + _markdown_citations(record, refs)]
+    for path, path_refs in paths:
+        destination = _flow_destination(path, steps)
+        next_step = f' → [단계 {destination[2]}](#{destination[3]})' if destination else ''
+        label = md(path.get('label') or '경로')
+        lines.append(prefix + '  - **' + label + '** → ' + md(path['action'])
+                     + next_step + ' ' + _markdown_citations(path, path_refs))
+    if not paths:
+        lines.append(prefix + '  - 분기 이후의 처리는 미확인입니다.')
+    elif len(paths) == 1 and record.get('status') == 'documented':
+        lines.append(prefix + '  - 다른 경우의 처리는 미확인입니다.')
+    return lines
+
+
+def _flow_markdown(flow, sources, number):
+    lanes, steps, branches = _flow_view(flow, sources, number)
+    lines = ['#### 업무 흐름도', '']
+    if not steps and not branches['']:
+        return lines + ['업무 단계나 분기를 뒷받침할 근거가 없습니다.', '']
+    for status, records in lanes.items():
+        if not records:
+            continue
+        lines += ['**' + FLOW_LANES[status] + '**', '']
+        for record, refs, index, target in records:
+            lines.append(f'- <a id="{target}"></a> **단계 {index}** {md(record["text"])} '
+                         + _markdown_citations(record, refs))
+            for branch in branches[record['id']]:
+                lines.extend(_flow_branch_markdown(branch, steps, '  '))
+        lines.append('')
+    if branches['']:
+        lines += ['**흐름상 위치를 확인하지 못한 분기**', '']
+        for branch in branches['']:
+            lines.extend(_flow_branch_markdown(branch, steps))
+        lines.append('')
+    if flow.get('partial'):
+        lines += ['일부 단계나 분기만 확인했습니다.', '']
+    return lines
+
+
+def _domain_markdown(domain, sources):
+    lines = ['#### 업무 용어', '']
+    terms = list(_cited_records(domain.get('terms'), 'term', sources))
+    for term, refs in terms:
+        meaning = md(term.get('meaning') or '정의 미확인')
+        context = ' (정의가 서로 달라 적용 범위 확인 필요)' if term.get('conflict') else ''
+        lines.append(f'- **{md(term["term"])}** — {meaning}{context} ' + _markdown_citations(term, refs))
+    if not terms:
+        lines.append('확인된 업무 용어가 없습니다.')
+    lines += ['', '#### 재사용할 업무 지식', '']
+    rules = list(_cited_records(domain.get('rules'), 'text', sources))
+    for rule, refs in rules:
+        kind = DOMAIN_RULE_KINDS.get(rule.get('kind'), '업무 지식')
+        lines.append(f'- **{kind}** {md(rule["text"])} ' + _markdown_citations(rule, refs))
+    if not rules:
+        lines.append('확인된 업무 지식이 없습니다.')
+    return lines + ['']
+
+
+def _knowledge_source_details(source):
+    kind = source.get('kind')
+    tool = source.get('tool')
+    label = KNOWLEDGE_SOURCE_KINDS.get(kind, '참고 기록')
+    if kind in ('tool_call', 'tool_result') and _text(tool).casefold().startswith('mcp__'):
+        label = 'MCP 호출' if kind == 'tool_call' else 'MCP 결과'
+    title = source.get('label')
+    details = [title] if title and title != tool else []
+    if tool:
+        details.append(tool)
+    role = KNOWLEDGE_SOURCE_ROLES.get(source.get('role')) if kind in ('skill', 'markdown') else None
+    for value in (role, KNOWLEDGE_SOURCE_STATUSES.get(source.get('status')), source.get('locator')):
+        if value:
+            details.append(value)
+    return label, details
+
+
+def _session_prefix_index(sessions):
+    index = {}
+    for session in sessions:
+        sid = _text(session.get('id'))
+        if re.fullmatch(r'[a-f0-9]{64}', sid):
+            prefix = sid[:12]
+            prior = index.setdefault(prefix, sid)
+            if prior != sid:
+                index[prefix] = None
+    return index
+
+
+def _knowledge_session_id(source, session_index):
+    locator = _text(source.get('locator'))
+    match = re.match(r'^세션 ([a-f0-9]{12})(?= /|$)', locator)
+    return session_index.get(match[1]) if match else None
+
+
+def _knowledge_counts(analysis):
+    coverage = analysis.get('coverage', {})
+    return [f'{label} {coverage[key]}개' for key, label in KNOWLEDGE_COUNTS
+            if type(coverage.get(key)) is int and coverage[key] >= 0]
+
+
+def _knowledge_markdown(analysis, sessions):
+    lines = ['## 업무 지식 후보', '', KNOWLEDGE_LEAD, '']
+    counts = _knowledge_counts(analysis)
+    if counts:
+        lines += ['- 확인 범위: ' + ', '.join(counts), '']
+    if not analysis.get('workflows'):
+        return lines + ['연결한 업무 지식 후보가 없습니다. 수집 범위와 누락을 확인하세요.', '']
+    session_index = _session_prefix_index(sessions)
+    for number, work in enumerate(analysis['workflows'], 1):
+        lines += ['### ' + md(work.get('title') or '업무 이름 미확인'), '']
+        sources = _knowledge_sources(work, number)
+        flow = work.get('flow')
+        if isinstance(flow, dict):
+            lines.extend(_flow_markdown(flow, sources, number))
+        for field, label in KNOWLEDGE_FIELDS:
+            lines += ['#### ' + label, '']
+            facts = list(_knowledge_facts(work, field, sources))
+            for index, (fact, refs) in enumerate(facts, 1):
+                marker = f'{index}.' if field == 'procedure' else '-'
+                lines.append(f'{marker} {md(fact["text"])} ' + _markdown_citations(fact, refs))
+            if not facts:
+                lines.append('미확인. ' + KNOWLEDGE_EMPTY)
+            lines.append('')
+        domain = work.get('domain_knowledge')
+        if isinstance(domain, dict):
+            lines.extend(_domain_markdown(domain, sources))
+        if work.get('gaps'):
+            lines += ['#### 추가 확인이 필요한 내용', '']
+            lines += ['- ' + md(gap) for gap in work['gaps']] + ['']
+        if sources:
+            lines += ['#### 근거 목록', '']
+            for ref, target, source in sources.values():
+                kind, details = _knowledge_source_details(source)
+                session_id = _knowledge_session_id(source, session_index)
+                display = ' / '.join(md(value) for value in details)
+                if session_id:
+                    display += ' / [세션 파일 위치](#' + anchor('session', session_id) + ')'
+                lines.append(f'- <a id="{target}"></a> **{ref}** {kind}'
+                             + (' / ' + display if display else ''))
+            lines.append('')
+    return lines
+
+
 def _workflow_markdown(flow, assets, sessions, definitions_index=None, actor='Claude Code·Codex'):
     sid_map = {s.get('id'): s for s in sessions}
     inputs, outputs = _input_output(flow)
@@ -320,16 +571,23 @@ def render_markdown(report):
     analysis = report.get('work_analysis', {})
     assets, sessions = report.get('assets', []), report.get('sessions', [])
     definitions_index = definition_index(assets)
+    knowledge = report.get('knowledge_analysis')
     lines = ['# 업무·도메인 자산 검토본', '',
              '- 문서 형식: work-context-assets / 1',
              '- 생성 시각: ' + md(report.get('generated_at') or '미기록'),
              '- 자료 상태: 기록 기반 후보 · 담당자 검토 전',
-             '- 자동 합산 원본: catalog.json', '',
-             '전체 세션은 업무 유형으로 분류하고, 스킬·기억·지식 저장 응답이 관찰된 업무만 상세 FLOW로 정리했습니다. '
-             '요청과 실행, 도구 응답과 업무 성공을 구분합니다. 개인별 성과나 업무량을 평가하는 문서가 아닙니다.', '',
+             '- 자동 합산 원본: catalog.json', '']
+    if knowledge is not None:
+        lines += ['업무 지식 후보는 실제 업무에서 확인한 근거로 정리했습니다. 아래의 자산 중심 FLOW에서는 Skill, 기억, 지식을 남긴 업무를 따로 확인할 수 있습니다.', '']
+    else:
+        lines += ['전체 세션은 업무 유형으로 분류하고, 스킬·기억·지식 저장 응답이 관찰된 업무만 상세 FLOW로 정리했습니다. '
+                  '요청과 실행, 도구 응답과 업무 성공을 구분합니다. 개인별 성과나 업무량을 평가하는 문서가 아닙니다.', '']
+    lines += [
              '이 Markdown은 사람이 검토·편집하고 여러 업무의 설명을 모으는 자료입니다. '
              '중복을 구분한 자동 재집계에는 함께 생성한 catalog.json을 사용합니다. '
              '내용을 공유하기 전 업무 이름·파일 이름·정의 설명을 확인하세요.', '']
+    if knowledge is not None:
+        lines.extend(_knowledge_markdown(knowledge, sessions))
     topic_rows, selected = _topic_summary(report)
     lines += ['## 전체 세션의 큰 업무 유형', '',
               '상세 FLOW 선정 여부와 관계없이 포함한 모든 세션을 분류합니다. 한 세션이 여러 유형에 포함될 수 있으며, 분류 수는 업무량이 아닙니다.', '',
@@ -341,7 +599,9 @@ def render_markdown(report):
     lines += ['', '## 세션별 분류 근거', '', '| 세션 ID | 업무 유형 후보 | 정리 범위 | 출처 |',
               '| --- | --- | --- | --- |']
     for session in sessions:
-        lines.append('| ' + md(session.get('id')) + ' | ' + md(', '.join(normalized_topics(session.get('topics'))))
+        session_id = session.get('id')
+        target = '<a id="' + anchor('session', session_id) + '"></a>' if knowledge is not None else ''
+        lines.append('| ' + target + md(session_id) + ' | ' + md(', '.join(normalized_topics(session.get('topics'))))
                      + ' | ' + ('상세 FLOW 연결' if session.get('id') in selected else '유형만 분류')
                      + ' | ' + md(' / '.join(_origins(session))) + ' |')
     lines.append('')
@@ -353,7 +613,9 @@ def render_markdown(report):
     lines += ['## 보류·제외 후보', '']
     ordinary = [f for f in analysis.get('deferred_work', []) if f.get('selection_reason') == 'no_save_evidence']
     if ordinary:
-        lines.append('- 자산 저장 근거 없는 업무 묶음 ' + str(len(ordinary)) + '개: 상세 호출은 생략하고 전체 세션 분류에 포함했습니다.')
+        message = ('개는 자산 중심 FLOW의 선정 기준에 해당하지 않습니다. 추가 근거를 찾은 업무는 앞의 업무 지식 후보에 표시합니다.'
+                   if knowledge is not None else '개: 상세 호출은 생략하고 전체 세션 분류에 포함했습니다.')
+        lines.append('- 자산 저장 근거 없는 업무 묶음 ' + str(len(ordinary)) + message)
     for flow in analysis.get('deferred_work', []):
         if flow.get('selection_reason') != 'no_save_evidence':
             lines.append('- 보류: ' + md(flow.get('title')) + ' · ' + md(_deferred_reason(flow)) + ' / 업무 ID ' + md(flow.get('id')))
@@ -391,6 +653,138 @@ def _table(label, headers, rows, classes=''):
     return ('<div class="table ' + classes + '" role="region" tabindex="0" aria-label="' + esc(label) + '">'
             '<table><thead><tr>' + ''.join('<th scope="col">' + esc(h) + '</th>' for h in headers)
             + '</tr></thead><tbody>' + rows + '</tbody></table></div>')
+
+
+def _knowledge_field_html(work, field, label, sources):
+    rows = []
+    for fact, refs in _knowledge_facts(work, field, sources):
+        rows.append('<li><p>' + esc(fact['text']) + '</p>' + _html_citations(fact, refs) + '</li>')
+    kind = 'ol' if field == 'procedure' else 'ul'
+    body = f'<{kind}>' + ''.join(rows) + f'</{kind}>' if rows else (
+        '<p class="knowledge-missing"><strong>미확인</strong> ' + KNOWLEDGE_EMPTY + '</p>')
+    return '<div class="knowledge-field"><h4>' + label + '</h4>' + body + '</div>'
+
+
+def _html_citations(record, refs):
+    status = record.get('status')
+    badge_class = status if status in KNOWLEDGE_STATUSES else 'proposed'
+    links = ''.join(f'<a class="knowledge-ref" href="#{target}">{ref}</a>' for ref, target in refs)
+    return ('<div class="knowledge-citations"><span class="knowledge-badge ' + badge_class + '">'
+            + KNOWLEDGE_STATUSES.get(status, '검토 필요') + '</span>' + links + '</div>')
+
+
+def _flow_branch_html(branch, steps):
+    record, refs, paths = branch
+    items = []
+    for path, path_refs in paths:
+        destination = _flow_destination(path, steps)
+        next_step = (f'<a class="work-flow-destination" href="#{destination[3]}">단계 {destination[2]}로 이동 →</a>'
+                     if destination else '')
+        items.append('<li class="work-flow-path"><strong>' + esc(path.get('label') or '경로') + '</strong><p>'
+                     + esc(path['action']) + '</p>' + next_step + _html_citations(path, path_refs) + '</li>')
+    note = ''
+    if not items:
+        note = '<p class="knowledge-missing">분기 이후의 처리는 미확인입니다.</p>'
+    elif len(items) == 1 and record.get('status') == 'documented':
+        note = '<p class="knowledge-missing">다른 경우의 처리는 미확인입니다.</p>'
+    return ('<div class="work-flow-branch"><div class="work-flow-decision">'
+            '<div><span aria-hidden="true">◆</span> 분기 조건</div><p>'
+            + esc(record['condition']) + '</p>' + _html_citations(record, refs) + '</div>'
+            + ('<ul class="work-flow-paths">' + ''.join(items) + '</ul>' if items else '') + note + '</div>')
+
+
+def _flow_html_for_knowledge(flow, sources, number):
+    lanes, steps, branches = _flow_view(flow, sources, number)
+    count = sum(len(group) for group in branches.values())
+    label = f'{len(steps)}단계 / 분기 {count}개' if steps or count else '근거 미확인'
+    body = []
+    for status, records in lanes.items():
+        if not records:
+            continue
+        rows = []
+        has_branches = any(branches[step[0]['id']] for step in records)
+        for record, refs, index, target in records:
+            linked = branches[record['id']]
+            attached = ('<div class="work-flow-attached">' + ''.join(_flow_branch_html(branch, steps) for branch in linked)
+                        + '</div>') if linked else ''
+            rows.append(f'<li class="work-flow-entry"><div class="work-flow-step" id="{target}">'
+                        f'<span class="work-flow-index">단계 {index}</span><p>'
+                        + esc(record['text']) + '</p>' + _html_citations(record, refs) + '</div>' + attached + '</li>')
+        body.append('<div class="work-flow-lane ' + status + '"><h4>' + FLOW_LANES[status] + '</h4><ol class="'
+                    + ('work-flow-steps with-branches' if has_branches else 'work-flow-steps') + '">'
+                    + ''.join(rows) + '</ol></div>')
+    if branches['']:
+        body.append('<div class="work-flow-detached"><h4>흐름상 위치를 확인하지 못한 분기</h4>'
+                    + '<div class="work-flow-detached-grid">' + ''.join(_flow_branch_html(branch, steps) for branch in branches[''])
+                    + '</div></div>')
+    if flow.get('partial'):
+        body.append('<p class="knowledge-missing">일부 단계나 분기만 확인했습니다.</p>')
+    if not steps and not count:
+        body.append('<p class="knowledge-missing">업무 단계나 분기를 뒷받침할 근거가 없습니다.</p>')
+    disclosure = ' open' if number == 1 and (steps or count) else ''
+    return ('<details class="work-flow-board"' + disclosure
+            + '><summary>업무 흐름도 <span class="summary-count">' + label + '</span></summary>'
+            + '<div class="work-flow-body">' + ''.join(body) + '</div></details>')
+
+
+def _domain_html_for_knowledge(domain, sources):
+    terms = []
+    for record, refs in _cited_records(domain.get('terms'), 'term', sources):
+        meaning = esc(record.get('meaning') or '정의 미확인')
+        conflict = '<small>정의가 서로 달라 적용 범위 확인 필요</small>' if record.get('conflict') else ''
+        terms.append('<div><dt>' + esc(record['term']) + '</dt><dd><p>' + meaning + '</p>'
+                     + conflict + _html_citations(record, refs) + '</dd></div>')
+    rules = []
+    for record, refs in _cited_records(domain.get('rules'), 'text', sources):
+        kind = DOMAIN_RULE_KINDS.get(record.get('kind'), '업무 지식')
+        rules.append('<li><strong>' + kind + '</strong><p>' + esc(record['text']) + '</p>'
+                     + _html_citations(record, refs) + '</li>')
+    term_rows = '<dl class="work-domain-terms">' + ''.join(terms) + '</dl>' if terms else (
+        '<p class="knowledge-missing">확인된 업무 용어가 없습니다.</p>')
+    rule_rows = '<ul class="work-domain-rules">' + ''.join(rules) + '</ul>' if rules else (
+        '<p class="knowledge-missing">확인된 업무 지식이 없습니다.</p>')
+    return ('<div class="work-domain-grid"><section class="work-domain"><h4>업무 용어</h4>' + term_rows
+            + '</section><section class="work-domain"><h4>재사용할 업무 지식</h4>' + rule_rows + '</section></div>')
+
+
+def _knowledge_work_html(work, number, session_index):
+    sources = _knowledge_sources(work, number)
+    fields = ''.join(_knowledge_field_html(work, field, label, sources) for field, label in KNOWLEDGE_FIELDS)
+    flow = work.get('flow')
+    diagram = _flow_html_for_knowledge(flow, sources, number) if isinstance(flow, dict) else ''
+    domain = work.get('domain_knowledge')
+    terminology = _domain_html_for_knowledge(domain, sources) if isinstance(domain, dict) else ''
+    gaps = ''.join('<li>' + esc(gap) + '</li>' for gap in work.get('gaps', []))
+    if gaps:
+        gaps = ('<div class="knowledge-gaps"><h4>추가 확인이 필요한 내용</h4><ul>' + gaps + '</ul></div>')
+    source_rows = []
+    for ref, target, source in sources.values():
+        kind, details = _knowledge_source_details(source)
+        session_id = _knowledge_session_id(source, session_index)
+        display = ' / '.join(esc(value) for value in details)
+        if session_id:
+            display += ' / ' + _source_link(session_id, '세션 파일 위치')
+        source_rows.append(f'<li id="{target}"><strong>{ref}</strong><span>{kind}</span>'
+                           + ('<small>' + display + '</small>' if display else '') + '</li>')
+    source_panel = ''
+    if source_rows:
+        source_panel = ('<details class="knowledge-sources"><summary>근거와 기록 위치 <span class="summary-count">'
+                        + str(len(source_rows)) + '개</span></summary><ul>' + ''.join(source_rows) + '</ul></details>')
+    return ('<article class="knowledge-work"><h3>' + esc(work.get('title') or '업무 이름 미확인') + '</h3>'
+            + diagram + '<div class="knowledge-grid">' + fields + '</div>' + terminology
+            + gaps + source_panel + '</article>')
+
+
+def _knowledge_html(analysis, sessions):
+    counts = ''.join('<li>' + esc(count) + '</li>' for count in _knowledge_counts(analysis))
+    session_index = _session_prefix_index(sessions)
+    works = ''.join(_knowledge_work_html(work, number, session_index)
+                    for number, work in enumerate(analysis.get('workflows', []), 1))
+    return ('<section class="report-section card" id="knowledge"><h2>업무 지식 후보</h2>'
+            '<p class="section-lead">' + KNOWLEDGE_LEAD + '</p>'
+            + ('<ul class="knowledge-counts" aria-label="업무 지식 확인 범위">' + counts + '</ul>' if counts else '')
+            + (works or '<p class="empty-state">연결한 업무 지식 후보가 없습니다. 수집 범위와 누락을 확인하세요.</p>')
+            + '</section>')
 
 
 def _source_link(session_id, label=None):
@@ -521,6 +915,68 @@ section{scroll-margin-top:24px;margin-top:28px;min-width:0}
 .report-section>h2{display:flex;align-items:center;gap:12px}
 .report-section>h2::before{content:'';display:block;flex:none;width:4px;height:24px;background:#c4c3cd;border-radius:4px}
 .section-lead{color:var(--muted);margin:0 0 20px;font-size:14px}
+.knowledge-counts{display:flex;flex-wrap:wrap;gap:5px 18px;padding:0;margin:0 0 22px;color:var(--muted);font-size:12px;list-style:none}
+.knowledge-counts li{margin:0}
+.knowledge-work{border:1px solid var(--line);border-radius:15px;padding:21px;margin-top:16px;overflow-wrap:anywhere}
+.knowledge-work h3{margin:0 0 16px;font-size:19px}.knowledge-work h4{font-size:13px;margin:0 0 8px}
+.knowledge-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.knowledge-field{min-width:0;padding:14px 16px;background:#f9f9fb;border:1px solid var(--line);border-radius:12px}
+.knowledge-field ul,.knowledge-field ol{margin:0;padding-left:20px}.knowledge-field li{margin:0;padding:6px 0}
+.knowledge-field li+li{border-top:1px solid var(--line)}
+.knowledge-field p{font-size:13px;margin:0 0 5px}.knowledge-field li:last-child{padding-bottom:0}
+.knowledge-citations{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
+.knowledge-badge,.knowledge-ref{font-size:11px;padding:1px 6px;border-radius:5px}
+.knowledge-badge{background:#eeedf8;color:#5d538e}
+.knowledge-badge.documented{background:#eeeff2;color:#53576a}
+.knowledge-badge.proposed{background:#f9f1e3;color:#745723}
+.knowledge-ref{border:1px solid #dad6eb;text-decoration:none}
+.knowledge-ref:hover{background:#efedf8}
+.knowledge-missing{color:var(--muted)}.knowledge-missing strong{margin-right:5px}
+.knowledge-gaps{margin-top:15px;padding:12px 15px;background:#fdf9f0;border:1px solid #eee2cc;border-radius:10px}
+.knowledge-gaps ul{margin:0;padding-left:20px;color:#695738;font-size:12px}.knowledge-gaps li{margin:2px 0}
+.knowledge-sources{margin-top:15px;padding:12px 0 0}.knowledge-sources ul{list-style:none;margin:8px 0 0;padding:0}
+.knowledge-sources li{display:grid;grid-template-columns:60px minmax(0,1fr);gap:2px 8px;margin:0;padding:7px;border-radius:6px;font-size:12px;scroll-margin-top:24px}
+.knowledge-sources li:target{outline:2px solid var(--accent);background:#f0edf9}
+.knowledge-sources small{grid-column:2;color:var(--muted);font-size:11px}.knowledge-sources strong{color:var(--accent)}
+.knowledge-sources span{font-weight:600}
+.work-flow-board{margin:0 0 14px;border:1px solid var(--line);border-radius:12px;padding:13px 16px;background:#f9f9fc}
+.work-flow-board>.work-flow-body{display:grid;gap:13px;margin-top:13px}
+.work-flow-lane,.work-flow-detached{min-width:0;border:1px solid var(--line);border-radius:10px;background:#fff;padding:13px}
+.work-flow-lane.observed{--flow-color:#6257be;--flow-tint:#f5f2ff}
+.work-flow-lane.documented{--flow-color:#585d71;--flow-tint:#f3f4f7}
+.work-flow-lane.proposed{--flow-color:#82611e;--flow-tint:#fcf8ef}
+.work-flow-lane h4{color:var(--flow-color)}
+.work-flow-steps,.work-flow-paths,.work-domain-rules{list-style:none;margin:0;padding:0}
+.work-flow-steps{display:grid;gap:20px}
+.work-flow-steps.with-branches{padding-left:13px}
+.work-flow-entry{position:relative;margin:0;min-width:0}
+.work-flow-steps.with-branches>.work-flow-entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:22px;align-items:start}
+.work-flow-steps.with-branches>.work-flow-entry:not(:last-child)::after{position:absolute;content:'';left:-9px;top:10px;bottom:-20px;border-left:1px solid var(--flow-color);opacity:.45}
+.work-flow-step{position:relative;min-width:0;border:1px solid var(--line);border-left:3px solid var(--flow-color);border-radius:9px;padding:10px 12px;background:var(--flow-tint);scroll-margin-top:35px}
+.work-flow-step:target{outline:2px solid var(--accent);outline-offset:1px}
+.work-flow-entry+.work-flow-entry::before{position:absolute;content:'↓';font-size:15px;line-height:18px;font-weight:700;left:17px;top:-21px;color:var(--flow-color)}
+.work-flow-steps.with-branches>.work-flow-entry+.work-flow-entry::before{left:-13px;background:#fff;z-index:1}
+.work-flow-index{font-size:11px;color:var(--flow-color);font-weight:700}
+.work-flow-step p,.work-flow-decision p,.work-flow-path p,.work-domain p{font-size:13px;line-height:1.55;margin:3px 0 7px;color:var(--ink)}
+.work-flow-attached{position:relative;display:grid;gap:10px;min-width:0}
+.work-flow-attached::before{position:absolute;content:'→';font-weight:700;font-size:15px;left:-19px;top:11px;color:var(--flow-color)}
+.work-flow-branch{background:#fff;border:1px solid var(--line);border-radius:9px;min-width:0;overflow-wrap:anywhere}
+.work-flow-decision{padding:9px 11px;background:#f5f3fa;border-radius:8px 8px 0 0}
+.work-flow-decision>div:first-child{font-size:11px;font-weight:700;color:#5f5489}
+.work-flow-decision>div>span[aria-hidden]{font-size:9px}
+.work-flow-paths{display:grid;gap:7px;margin:0 10px 9px;padding-top:9px;border-left:1px solid #9991b1}
+.work-flow-path{position:relative;margin:0 0 0 8px;min-width:0;border:1px solid var(--line);border-left:2px solid #9991b1;border-radius:7px;background:#faf9fc;padding:7px 9px}
+.work-flow-path::before{content:'';position:absolute;left:-10px;top:12px;width:8px;border-top:1px solid #9991b1}
+.work-flow-path>strong,.work-flow-destination{font-size:11px;color:#595276}
+.work-flow-branch>.knowledge-missing{margin:5px 10px 8px}
+.work-flow-detached{border-style:dashed}
+.work-flow-detached-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px}
+.work-domain-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.work-domain{min-width:0;margin:0;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#f9f9fb}
+.work-domain-terms{margin:0}
+.work-domain-terms>div,.work-domain-rules>li{border-top:1px solid var(--line);padding:9px 0;margin:0}
+.work-domain-terms dt,.work-domain-rules strong{font-size:12px;font-weight:700;color:#544b79}
+.work-domain-terms dd{margin:0}.work-domain-terms small{font-size:11px;color:#82611e}
 .workflow-card{margin-top:20px;min-width:0;padding:22px;border-radius:15px}
 .flow-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.flow-heading>div:first-child{min-width:0}
 .badges{display:flex;flex-wrap:wrap;gap:7px}.badge{display:inline-block;padding:3px 9px;border:1px solid #e1ddf0;background:#f8f7fc;color:var(--accent);border-radius:8px;font-size:11px}
@@ -560,6 +1016,8 @@ footer{margin-top:36px;padding:20px 4px;border-top:1px solid var(--line);font-si
 a:focus-visible,summary:focus-visible,.table:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 @media(max-width:900px){main{padding:28px 22px 55px}.card{padding:22px}.quick-steps{grid-template-columns:1fr}.quick-steps>li{padding:16px 18px}.guide-nav nav{grid-template-columns:repeat(2,minmax(0,1fr))}.workflow-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.workflow-step:nth-child(n):last-child{grid-column:span 1}.workflow-step:nth-child(2n+1):last-child{grid-column:span 2}.workflow-step:nth-child(2n):not(:last-child)::after{content:'다음 줄 ↓';font-size:10px;top:auto;right:0;bottom:-24px}.flow-summary{gap:13px}}
 @media(max-width:620px){body{font-size:14px}main{padding:22px 15px 45px}h1{font-size:27px}h2{font-size:22px}h3{font-size:20px}.lead{font-size:14px}.card,.quick-start{padding:20px 17px;border-radius:17px}.workflow-card{padding:17px 12px}.flow-heading{gap:8px}.frequency strong{font-size:23px}.flow-summary{grid-template-columns:1fr;gap:12px}.flow-summary>div{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px}.flow-summary span{margin:0}.workflow-steps{grid-template-columns:minmax(0,1fr);gap:25px}.workflow-step:nth-child(n):last-child{grid-column:span 1}.workflow-step:not(:last-child)::after,.workflow-step:nth-child(4n):not(:last-child)::after,.workflow-step:nth-child(2n):not(:last-child)::after{content:'↓';font-size:16px;right:50%;top:auto;bottom:-24px}.workflow-step{padding:15px;display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:12px}.workflow-step h4{margin:3px 0 6px}.workflow-step p,.workflow-step small{grid-column:2}.workflow-step p{margin-bottom:3px}.domain-grid,.excluded-list{grid-template-columns:1fr}.episode{padding:12px 10px}.table{max-height:420px}.summary-count{display:block;margin-left:0}.guide-nav nav{gap:6px 12px}.overview-counts{gap:6px 14px}.workflow-card details{padding:14px 0}section{margin-top:26px}}
+@media(max-width:670px){.knowledge-grid{grid-template-columns:1fr}.knowledge-work{padding:14px 12px}.knowledge-field{padding:12px}.knowledge-counts{gap:3px 12px}}
+@media(max-width:670px){.work-domain-grid{grid-template-columns:1fr}.work-domain{margin:0}.work-flow-board,.work-flow-lane,.work-flow-detached{padding:10px}.work-flow-steps.with-branches>.work-flow-entry{grid-template-columns:minmax(0,1fr);gap:8px}.work-flow-attached{padding-left:12px;margin-left:10px;border-left:1px dotted var(--flow-color)}.work-flow-attached::before{content:'↓';left:-5px;top:-9px;background:white;font-size:12px}.work-flow-entry+.work-flow-entry::before{left:11px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media print{body{background:white;font-size:10pt}main{padding:0;max-width:none}.quick-start,.guide-nav{display:none}.card{break-inside:avoid}.table{max-height:none;overflow:visible}table,.execution-table table{min-width:0;table-layout:auto}th{position:static}th,td{font-size:9px;padding:6px}h2,h3{break-after:avoid}details{display:block}.workflow-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.domain-grid{display:block}a{color:inherit}}
 """
@@ -576,6 +1034,7 @@ def render_report(report):
         font_license = '<details><summary>글꼴 라이선스</summary><pre>' + esc(license_file.read_text(encoding='utf-8')) + '</pre></details>'
 
     analysis = report.get('work_analysis', {})
+    knowledge = report.get('knowledge_analysis')
     assets, sessions = report.get('assets', []), report.get('sessions', [])
     counts, coverage = report.get('summary', {}), report.get('coverage', {})
     markdown = base64.b64encode(render_markdown(report).encode('utf-8')).decode()
@@ -597,23 +1056,44 @@ def render_report(report):
     scan_text = '세션 파일 발견 ' + str(scan.get('files_found', 0)) + ' · 읽기 ' + str(scan.get('files_scanned', 0)) + ' · 포함 ' + str(scan.get('files_kept', 0)) + ' · 부분 읽기 ' + str(scan.get('partial_files', 0))
     filters = ' / '.join(_text(k) + ': ' + str(v) for kind in ('session_filter_reasons', 'session_skip_reasons') for k, v in coverage.get(kind, {}).items()) or '별도 제외 없음'
     activity = analysis.get('asset_activity', {})
+    if knowledge is None:
+        hero_lead = '전체 사용 기록은 크게 분류하고, 스킬·기억·지식으로 남기는 작업을 중심으로 자세히 살펴봅니다.'
+        guide_title = '두 범위로 나눠 읽는 업무 보고서'
+        guide_order = '전체 유형 → 자산 중심 FLOW → 재사용할 문서'
+        guide_first = ('<li><h3><span class="step-number" aria-hidden="true">1</span>전체 업무 유형</h3>'
+                       '<a class="quick-link" href="#sessions">큰 분류 보기</a><p>자산을 저장하지 않은 세션도 업무 유형에 포함합니다. 모든 호출을 상세 FLOW로 펼치지는 않습니다.</p></li>')
+        knowledge_nav, knowledge_count, knowledge_section = '', '', ''
+        deferred_intro = '개는 전체 유형 분류에만 포함했습니다. 실패·응답 미확인·여러 업무가 섞인 저장은 아래에 구분합니다.'
+        footer = '로컬 생성 · 원본 수정 및 업로드 없음 · 추가 모델 호출 없음 · 재집계 자료: catalog.json'
+    else:
+        hero_lead = '실제 업무에 남은 지시, 실행 기록과 문서를 연결해 절차, 제약, 필요한 데이터, 산출물을 정리합니다.'
+        guide_title = '업무 지식부터 확인하기'
+        guide_order = '업무 지식 후보 → 관찰 기록 → 편집할 문서'
+        guide_first = ('<li><h3><span class="step-number" aria-hidden="true">1</span>업무 지식 후보</h3>'
+                       '<a class="quick-link" href="#knowledge">정리한 내용과 근거 보기</a><p>절차와 예외, 필요한 데이터와 최종 산출물을 읽고 연결된 기록을 확인합니다.</p></li>')
+        knowledge_nav = '<a href="#knowledge">업무 지식 후보와 근거</a>'
+        knowledge_count = '<li><strong>업무 지식 후보 ' + str(len(knowledge.get('workflows', []))) + '개</strong></li>'
+        knowledge_section = _knowledge_html(knowledge, sessions)
+        deferred_intro = '개는 자산 중심 FLOW에서 제외했습니다. 추가 근거가 있는 업무는 업무 지식 후보에 표시합니다.'
+        footer = '원본 기록을 근거로 만든 검토 자료 / 재집계 자료 catalog.json'
     page = ['<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; base-uri \'none\'; form-action \'none\'"><title>업무·도메인 자산</title><style>', font_css, CSS, '</style></head><body><main>']
-    page += ['<header class="hero"><div class="hero-brand"><span class="brand-mark" aria-hidden="true">W</span><span class="eyebrow">WORK CONTEXT · 업무 자산</span></div><h1>남겨 둔 업무 방식에서 재사용할 흐름 찾기</h1><p class="lead">전체 사용 기록은 크게 분류하고, 스킬·기억·지식으로 남기는 작업을 중심으로 자세히 살펴봅니다.</p></header>',
-        '<section class="quick-start" id="report-start" aria-labelledby="report-start-title"><div class="quick-heading"><h2 id="report-start-title">두 범위로 나눠 읽는 업무 보고서</h2><p>전체 유형 → 자산 중심 FLOW → 재사용할 문서</p></div><ol class="quick-steps">',
-        '<li><h3><span class="step-number" aria-hidden="true">1</span>전체 업무 유형</h3><a class="quick-link" href="#sessions">큰 분류 보기</a><p>자산을 저장하지 않은 세션도 업무 유형에 포함합니다. 모든 호출을 상세 FLOW로 펼치지는 않습니다.</p></li>',
+    page += ['<header class="hero"><div class="hero-brand"><span class="brand-mark" aria-hidden="true">W</span><span class="eyebrow">WORK CONTEXT · 업무 자산</span></div><h1>남겨 둔 업무 방식에서 재사용할 흐름 찾기</h1><p class="lead">', hero_lead, '</p></header>',
+        '<section class="quick-start" id="report-start" aria-labelledby="report-start-title"><div class="quick-heading"><h2 id="report-start-title">', guide_title, '</h2><p>', guide_order, '</p></div><ol class="quick-steps">',
+        guide_first,
         '<li><h3><span class="step-number" aria-hidden="true">2</span>자산 중심 업무 FLOW</h3><a class="quick-link" href="#workflows">상세 흐름 보기</a><p>스킬·기억·지식 생성·수정 호출의 응답이 관찰된 업무를 골랐습니다. 하려던 일과 실제 도구 동작도 함께 봅니다.</p><small>스킬 불러오기만으로 선정하지 않습니다.</small></li>',
         '<li><h3><span class="step-number" aria-hidden="true">3</span>팀의 업무 지식으로 정리</h3><a id="download-markdown" class="download" href="data:text/markdown;charset=utf-8;base64,', markdown, '" download="업무자산.md">업무 자산 Markdown 받기 <span aria-hidden="true">↓</span></a><p>문서에 기준과 예외를 보완해 다른 사람과 재사용하세요.</p></li></ol>',
-        '<ul class="overview-counts" aria-label="이번 보고서에서 확인한 범위"><li><strong>전체 세션 ', str(len(sessions)), '개</strong> · 큰 분류</li><li><strong>상세 FLOW ', str(len(analysis.get('workflows', []))), '개</strong> · 자산 저장 응답 근거</li><li><strong>자산 정의 ', str(counts.get('defined_assets', 0)), '개</strong> · 파일 발견</li></ul></section>',
-        '<details class="guide-nav" open><summary>필요한 내용 바로 찾기</summary><nav aria-label="보고서 목차"><a href="#sessions">전체 세션의 큰 분류</a><a href="#workflows">자산 중심 업무 FLOW</a><a href="#domain-assets">발견한 스킬·지식·기억</a><a href="#deferred">저장·연결 미확인</a><a href="#coverage">수집 범위</a></nav></details>',
+        '<ul class="overview-counts" aria-label="이번 보고서에서 확인한 범위">', knowledge_count, '<li><strong>전체 세션 ', str(len(sessions)), '개</strong> · 큰 분류</li><li><strong>상세 FLOW ', str(len(analysis.get('workflows', []))), '개</strong> · 자산 저장 응답 근거</li><li><strong>자산 정의 ', str(counts.get('defined_assets', 0)), '개</strong> · 파일 발견</li></ul></section>',
+        '<details class="guide-nav" open><summary>필요한 내용 바로 찾기</summary><nav aria-label="보고서 목차">', knowledge_nav, '<a href="#sessions">전체 세션의 큰 분류</a><a href="#workflows">자산 중심 업무 FLOW</a><a href="#domain-assets">발견한 스킬·지식·기억</a><a href="#deferred">저장·연결 미확인</a><a href="#coverage">수집 범위</a></nav></details>',
+        knowledge_section,
         '<section class="report-section card" id="sessions"><h2>전체 세션의 큰 업무 유형</h2><p class="section-lead">상세 FLOW 선정 여부와 관계없이 포함한 모든 세션을 분류합니다. 한 세션에 여러 유형이 있으면 중복 집계하며, 세션 수는 업무량이나 성과가 아닙니다.</p>',
         _table('전체 세션 업무 유형 표', ['업무 유형 후보', '전체 세션', '상세 FLOW 연결', '유형만 분류'], topic_rows or '<tr><td colspan="4">분류할 세션이 없습니다.</td></tr>'),
         '<details><summary>세션별 분류·출처 확인</summary>', _table('세션 관찰 표', ['세션 근거', '업무 유형 후보', '정리 범위', '출처'], session_rows or '<tr><td colspan="4">포함할 세션 근거가 없습니다.</td></tr>'), '</details></section>',
         '<section class="report-section card" id="workflows"><h2>자산 중심 업무 FLOW</h2><p class="section-lead">스킬·기억·지식 저장 응답을 해당 업무 요청과 연결했습니다. 같은 세션의 무관한 작업은 합치지 않으며, 저장 호출의 응답이 현재 자산의 존재나 정확성을 보증하지는 않습니다.</p>', flows, '</section>',
         '<section class="report-section card" id="domain-assets"><h2>발견한 스킬·지식·기억</h2><p>지정 범위에 현재 남아 있는 정의입니다. 생성한 세션을 확인하지 못해도 목록에 남깁니다. 정의가 있다는 이유로 사용 절차나 실행 FLOW를 추측하지 않습니다.</p><p class="table-hint">표 안에서 가로·세로로 스크롤할 수 있습니다. 키보드로는 표를 선택한 뒤 방향키를 사용하세요.</p>',
         _table('스킬 지식 기억 출처 표', ['자산', '종류', '분류 후보', '출처'], rows or '<tr><td colspan="4">지정 범위에서 자산을 찾지 못했습니다.</td></tr>'), '</section>',
-        '<section class="report-section card" id="deferred"><h2>저장·연결을 확인하지 못한 기록</h2><p>자산 저장 근거가 없는 업무 묶음 ', str(ordinary_count), '개는 전체 유형 분류에만 포함했습니다. 실패·응답 미확인·여러 업무가 섞인 저장은 아래에 구분합니다.</p>',
+        '<section class="report-section card" id="deferred"><h2>저장·연결을 확인하지 못한 기록</h2><p>자산 저장 근거가 없는 업무 묶음 ', str(ordinary_count), deferred_intro, '</p>',
         _table('보류한 업무 표', ['업무 대상', '보류 이유', '관찰 묶음', '출처'], deferred) if deferred else '<p class="muted">별도의 저장 실패·응답 미확인 묶음은 없습니다.</p>',
         '<p class="muted">자산 생성·수정 호출 ', str(activity.get('observed_changes', 0)), '개 중 업무 연결 미확인 ', str(activity.get('unlinked_changes', 0)), '개. 근거가 부족한 기록으로 상세 절차를 채우지 않습니다.</p><details><summary>일상 대화·단계 근거 부족 후보</summary><ul class="excluded-list">', excluded or '<li>별도 제외 후보 없음</li>', '</ul></details></section>',
         '<section class="report-section card" id="coverage"><h2>수집 범위와 누락</h2><div class="roots">', roots, '</div><p>', esc(scan_text), '</p><p class="muted">', esc(filters), '</p><ul>', warnings, '</ul><div class="note">지정 폴더와 확인된 현재 사용자 세션 저장소만 관찰했습니다. 옛 기록의 저장 근거가 없으면 상세 FLOW에서 제외되지만 전체 유형 분류에는 남습니다. 공유 전 업무 이름·파일 이름·정의 설명을 검토하세요.</div></section>',
-        '<footer>로컬 생성 · 원본 수정 및 업로드 없음 · 추가 모델 호출 없음 · 재집계 자료: catalog.json<br>기록의 정의·저장 응답·실제 성공은 서로 다릅니다. 실행 가능한 스킬이나 공식 규정으로 자동 등록하지 않습니다.', font_license, '</footer></main></body></html>']
+        '<footer>', footer, '<br>기록의 정의·저장 응답·실제 성공은 서로 다릅니다. 실행 가능한 스킬이나 공식 규정으로 자동 등록하지 않습니다.', font_license, '</footer></main></body></html>']
     return ''.join(page)

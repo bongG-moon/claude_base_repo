@@ -197,6 +197,63 @@ class InstallerTests(unittest.TestCase):
             self.run_install(scope=None)
         self.assertFalse((self.project / ".claude").exists())
 
+    @unittest.skipUnless(os.name == "nt", "Windows verbatim local paths")
+    def test_long_source_and_project_overlap_with_reinstall_and_failed_rename(self):
+        # Use a native path to create and clean the test fixture independently
+        # of the installer's helper, including on PCs where long paths are off.
+        with tempfile.TemporaryDirectory(dir="\\\\?\\" + str(self.root)) as scratch:
+            root = Path(scratch)
+            long_dir = root / ("한글자료" * 12) / ("p" * 70) / ("q" * 60)
+            projects = (root / "short", long_dir / "project")
+            project_name = lambda path: str(path).removeprefix("\\\\?\\")
+            relative = "references/" + "/".join(["e" * 34] * 5) + "/deep-guide.md"
+            self.files[relative] = b"validated long resource"
+            for index, project in enumerate(projects):
+                with self.subTest(project=index):
+                    project.mkdir(parents=True)
+                    source = (long_dir if index == 0 else root) / f"source-{index}"
+                    source.mkdir(parents=True)
+                    self.package = source
+                    self.write_package()
+                    self.package = Path(project_name(source))
+                    self.project = Path(project_name(project))
+                    self.assertGreater(len(str(source / relative)), 260)
+                    target = project / ".claude/skills/test"
+                    self.assertGreater(len(str(target / relative)), 260)
+                    # A failed rename must clean even descendants whose path exceeds MAX_PATH.
+                    with patch.object(installer.os, "rename", side_effect=OSError("simulated failure")):
+                        with self.assertRaisesRegex(OSError, "simulated failure"):
+                            self.run_install()
+                    self.assertEqual(list(target.parent.iterdir()), [])
+                    result = self.run_install()
+                    self.assertEqual(result["target"], project_name(target))
+                    saved = target / relative
+                    self.assertEqual(saved.read_bytes(), self.files[relative])
+                    saved.write_bytes(b"local edit")
+                    with self.assertRaisesRegex(installer.InstallError, "덮어쓰지"):
+                        self.run_install()
+                    self.assertEqual(saved.read_bytes(), b"local edit")
+                    self.assertEqual(list(target.parent.iterdir()), [target])
+            self.assertNotIn("\\\\?\\", self.stdout.getvalue())
+
+    @unittest.skipUnless(os.name == "nt", "Windows verbatim local paths")
+    def test_extended_io_never_promotes_nonordinary_names(self):
+        for text in ("relative/path", r"\\server\share\folder", r"C:\folder\bad.\file",
+                     r"C:\folder\CON .txt", r"C:\folder\COM¹\file", r"C:\folder\file:stream"):
+            path = Path(text)
+            with self.subTest(path=path):
+                self.assertEqual(installer.io_path(path, subtree=True), path)
+        for special in (r"\\.\device", r"\\?\GLOBALROOT\Device\HarddiskVolume1",
+                        r"\\?\C:\reports\bad.\file"):
+            with self.subTest(special=special), self.assertRaises(installer.InstallError):
+                installer.checked_input(Path(special))
+        unusual = Path(r"C:\reports") / ("📁" * 70) / ("💡" * 70)
+        self.assertLess(len(str(unusual)), 240)
+        self.assertGreater(len(str(unusual).encode("utf-16-le")) // 2, 260)
+        extended = installer.io_path(unusual)
+        self.assertEqual(str(extended), "\\\\?\\" + str(unusual))
+        self.assertEqual(installer.checked_input(extended), unusual)
+
     def test_confirmation_required_noninteractive(self):
         with self.assertRaisesRegex(installer.InstallError, "--yes"):
             self.run_install(yes=False)
