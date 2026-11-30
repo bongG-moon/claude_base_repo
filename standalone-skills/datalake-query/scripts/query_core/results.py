@@ -291,14 +291,17 @@ def _matches_review(review, current):
                for name, state in review['files'].items())
 
 
-def prepare_cleanup(store, engine, result_ids, *, current_result_id=None, now=None):
+def prepare_cleanup(store, engine, result_ids, *, current_result_id=None, now=None, _candidates=None):
     now = _now(now)
     if not isinstance(result_ids, (list, tuple)) or not 1 <= len(result_ids) <= 100:
         raise ValueError('삭제할 이전 결과 번호를 1~100개 명시해 주세요.')
     ids = [_id(value) for value in result_ids]
     if len(set(ids)) != len(ids):
         raise ValueError('중복된 결과 번호는 제외하고 준비해 주세요.')
-    records, _ = _scan(store, engine, now=now, current_result_id=current_result_id)
+    if _candidates is None:
+        records, _ = _scan(store, engine, now=now, current_result_id=current_result_id)
+    else:
+        records = _candidates
     eligible = {item['resultId'] for item in records if item['cleanupEligible']}
     if not set(ids) <= eligible:
         raise ValueError('현재 결과, 24시간 이내 결과 또는 확인되지 않은 파일은 삭제 목록에 넣지 않습니다.')

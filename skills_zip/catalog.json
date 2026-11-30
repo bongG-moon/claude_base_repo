@@ -35,8 +35,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "asset-factory",
-      "sha256": "5dfc23c308207f25450b223034623397a7cc27af7da569650d1ada1afcd5ffd5",
-      "size": 42325,
+      "sha256": "f6b1d1121edcbfc9d81d91f278f48198ab15f833cd2a8c406f523561952737e8",
+      "size": 42310,
       "files": 24
     },
     {
@@ -49,8 +49,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "data-query-demo",
-      "sha256": "af74714341b3a254169c98ce6934c3651f4458ffb67def17d4bb61e0af25906a",
-      "size": 123874,
+      "sha256": "454e2ac403b331f54c2a90472880405fbc1696f8d194a608d31ba36a97fdf714",
+      "size": 125108,
       "files": 32
     },
     {
@@ -63,8 +63,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "datalake-query",
-      "sha256": "5210fe08284c59d142b708a499e51e3a53e7abca76fe52e86ad9a0368a552ba2",
-      "size": 128956,
+      "sha256": "6edf8e0aa6d0782d2bc833582e54332cb59876527d948fdbf669a2d7844c4a8c",
+      "size": 130385,
       "files": 33
     },
     {
@@ -77,8 +77,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "ehub-query",
-      "sha256": "4628f7ca5f539fe564d7f0cb98522d31d1006dc057aee199da8445ebc62d85ef",
-      "size": 124828,
+      "sha256": "14f6232363203800a812508af7a9b88eb8636acbd4615bd9b5894534d97cd9bb",
+      "size": 126093,
       "files": 32
     },
     {
@@ -91,8 +91,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "excel-to-pipeline",
-      "sha256": "505ac8882ab6abb424559867f3eaf93e4045ef50339e2cb4b8a7dde70d90d3f1",
-      "size": 5520422,
+      "sha256": "5b9cbb3fa2067d51776453eb64ea7ba1ac51586064793726fa70586d52b38004",
+      "size": 5520883,
       "files": 44
     },
     {
@@ -105,9 +105,9 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "fast-anything",
-      "sha256": "fcecfc599f2f61376753cffdd4b058f958532aad424a79f0a34df717278f1128",
-      "size": 28098,
-      "files": 14
+      "sha256": "5fa144b63910e9ffc0dc85326908d639a4cd57e5c0afec44f7bd17797ad47762",
+      "size": 29495,
+      "files": 15
     },
     {
       "slug": "file-organizer",
@@ -119,8 +119,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "file-organizer",
-      "sha256": "cc9f7db356f4e620424088228e4c0fe354950cffdf7bd24a5fac227fd939f703",
-      "size": 28258,
+      "sha256": "bfec1af773b36fa5265fdef2188a2d7199e823c238d9899e3058256286d464ea",
+      "size": 28570,
       "files": 11
     },
     {
@@ -133,8 +133,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "find-skills",
-      "sha256": "ef0031e016859f1e4245194661458c0261470ac98ba4f4dd9d0cebf1b51ec4e7",
-      "size": 26129,
+      "sha256": "4ae3261390b8d6e9912dbcdb7b15ad50e53771282f588844ae769cd17aabc2a5",
+      "size": 26314,
       "files": 13
     },
     {
@@ -147,22 +147,22 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "html-report",
-      "sha256": "b8f33a94660a1519e941331837f07d377685dad3da720179cfd457c5dff41a57",
-      "size": 6610053,
+      "sha256": "5a02cc348208692749f13b68114681844c4ce3ae61dbde4b0ff74f908b2eafc9",
+      "size": 6610777,
       "files": 78
     },
     {
       "slug": "huashu-presentation",
       "file": "huashu-presentation.zip",
       "name": "Huashu 기반 HTML 발표자료",
-      "description": "참고 자료의 색상과 글꼴, 배치를 살려 한 장씩 넘기는 한국어 HTML 발표자료를 만듭니다. 요청하면 Huashu 변환 엔진으로 글자와 도형을 편집할 수 있는 PPTX를 내보냅니다.",
+      "description": "Huashu 방식이나 장별 HTML을 지정한 발표자료를 만듭니다. 장별 파일을 모아 넘겨 보거나 공유 ZIP으로 전달하고 요청하면 PPTX로 변환합니다.",
       "packageId": "huashu-presentation",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "huashu-presentation",
-      "sha256": "99a2eb0abc9c2d708e190f5015e12bcab04202aa3180488feaa633a97c7e5511",
-      "size": 110383,
+      "sha256": "1c8d94d55d8c1ea033027d8cc0b30829863248a80aabbda2c433b0e4eaf3371d",
+      "size": 112007,
       "files": 25
     },
     {
@@ -175,8 +175,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "karpathy-guidelines",
-      "sha256": "f32b88299d5c958204184ca59094345835d92c7188f93425b129ad9fc2af2582",
-      "size": 31293,
+      "sha256": "37934e98bb7eeb4f33c7f217ff100453b78fd9a60aa4e2de5e83de6c398af648",
+      "size": 31247,
       "files": 14
     },
     {
@@ -189,8 +189,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "oracle-query",
-      "sha256": "8ee2039b7b2a0ff27d8e45ffce0a1589ef6afd1b4352316b773031463b3bc092",
-      "size": 124633,
+      "sha256": "100192be6bddc004999fcff43c1e19d48d9eeab61b5663d7c2f72a3d76fb28f8",
+      "size": 125956,
       "files": 32
     },
     {
@@ -203,8 +203,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "personal-knowledge",
-      "sha256": "b539a738f9c394cbd468049dec5c51bfe20aa45b88e3d254826dab1dd5fdac52",
-      "size": 25067,
+      "sha256": "a2ba3b4914529186abc00f402a2b9fcb8c416e67cffce6063496ae371c3a22e8",
+      "size": 25513,
       "files": 11
     },
     {
@@ -217,8 +217,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "personal-memory",
-      "sha256": "c6b2e1c3209ca90bd8b13eba3ea4af6d58a3dabdff1ce451c1497f8a0511313e",
-      "size": 25291,
+      "sha256": "f7038e07d08feccbf6e4735171b474e8ac7bc83a0c84dbacbc7ce81353c78587",
+      "size": 25606,
       "files": 11
     },
     {
@@ -231,9 +231,9 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "presentation",
-      "sha256": "c824d46cca1b84b390bdaddbb26250fcd066a1de5523d8c0cfae8a5f08083e0b",
-      "size": 3423679,
-      "files": 76
+      "sha256": "ec977614a1ef1d868f9e293c2ca9c66ca0b0ce0c712ba40b9174a572563214be",
+      "size": 3426161,
+      "files": 77
     },
     {
       "slug": "web-api-discovery",
@@ -245,8 +245,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "web-api-discovery",
-      "sha256": "2f1b94895d72f75f9ddff4a63fff84c6f10d0427ec32f43d74bad4d57e37e5eb",
-      "size": 33019,
+      "sha256": "0f974dc03b5fb0996cb16639c6ace55a9dd96111a45bc921ef480d05f1ae9e5c",
+      "size": 33976,
       "files": 12
     },
     {
@@ -259,8 +259,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "web-interface",
-      "sha256": "468df70e67f9326a65d1e394838ff2cddf6bb94adefa68b44aa11f578c539d3f",
-      "size": 29479,
+      "sha256": "edc2cb441503cd3a043446220e8658cc49c6f00661b9d964320ae94177a890b3",
+      "size": 29196,
       "files": 11
     },
     {
@@ -273,8 +273,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "website-rebuild",
-      "sha256": "e912d36d65cfcad8b936e68eea1565a168ccdeb6a253590748ac41e5a22370da",
-      "size": 34655,
+      "sha256": "030b4c4ee6a37c5ccedf01da4faa56f07abdb5b1c863e7a2a0b301123abc1965",
+      "size": 34684,
       "files": 14
     },
     {
@@ -287,13 +287,27 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "work-context-catalog",
-      "sha256": "b361ffb398730918e615e480c4da6b906116d880c1fc1dddf36e58b2689fbf35",
-      "size": 5475586,
+      "sha256": "dddeb5085fed5d87beddcb0c058dffcc0d2e1b7cc9783393ed17a708d5ff5b92",
+      "size": 5477211,
       "files": 25
     },
     {
+      "slug": "workflow-review",
+      "file": "workflow-review.zip",
+      "name": "내 업무 방식 점검",
+      "description": "Claude Code에서 업무 방식이나 토큰 낭비를 점검해 달라고 요청할 때 현재 대화의 중복 읽기와 큰 도구 응답을 확인합니다. 프로젝트 범위를 요청하면 반복해서 성공한 절차를 찾아 재사용 방법을 제안합니다.",
+      "packageId": "workflow-review",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "workflow-review",
+      "sha256": "72486098a6da772c6abeb9b98310a285da6e4760e6bc99f374b65ccad94ab643",
+      "size": 35242,
+      "files": 13
+    },
+    {
       "slug": "manufacturing-oracle-mcp",
-      "file": "manufacturing-oracle-mcp-0.1.0-20261024.zip",
+      "file": "manufacturing-oracle-mcp-0.1.1-20261130.zip",
       "name": "제조 메타데이터 Oracle MCP",
       "description": "Claude Code가 기존 MongoDB 업무 기준을 읽고 등록된 Oracle 데이터를 조회하도록 연결합니다. 로컬 조회 결과와 적용 조건을 제공해 제조 데이터 분석에 활용합니다.",
       "packageId": "manufacturing-oracle-mcp",
@@ -328,10 +342,10 @@
         ]
       },
       "sourceProject": "metadata_driven_v5",
-      "sourceArtifact": "delivery_archives/manufacturing-oracle-mcp-0.1.0-20261024.zip",
+      "sourceArtifact": "delivery_archives/manufacturing-oracle-mcp-0.1.1-20261130.zip",
       "sourceThread": "019ff2de-42ec-7f22-aeda-54f75450a1ae",
-      "sha256": "9346392ff9a429fc401898e59bc57effd796376d12811f0ef19cf2a452b3229f",
-      "size": 41122
+      "sha256": "371f90c5088e4ea0da670754369963238307c32dcc5811ea9a0f86898b7810d0",
+      "size": 47700
     }
   ],
   "harnessOnly": [
@@ -357,27 +371,28 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "850ed3c2a370253550bea86a1d80d85a2ef9f99f97aca57e0d1e701adeb1c5c2",
-    "asset-factory.zip": "5dfc23c308207f25450b223034623397a7cc27af7da569650d1ada1afcd5ffd5",
-    "data-query-demo.zip": "af74714341b3a254169c98ce6934c3651f4458ffb67def17d4bb61e0af25906a",
-    "datalake-query.zip": "5210fe08284c59d142b708a499e51e3a53e7abca76fe52e86ad9a0368a552ba2",
-    "ehub-query.zip": "4628f7ca5f539fe564d7f0cb98522d31d1006dc057aee199da8445ebc62d85ef",
-    "excel-to-pipeline.zip": "505ac8882ab6abb424559867f3eaf93e4045ef50339e2cb4b8a7dde70d90d3f1",
-    "fast-anything.zip": "fcecfc599f2f61376753cffdd4b058f958532aad424a79f0a34df717278f1128",
-    "file-organizer.zip": "cc9f7db356f4e620424088228e4c0fe354950cffdf7bd24a5fac227fd939f703",
-    "find-skills.zip": "ef0031e016859f1e4245194661458c0261470ac98ba4f4dd9d0cebf1b51ec4e7",
-    "html-report.zip": "b8f33a94660a1519e941331837f07d377685dad3da720179cfd457c5dff41a57",
-    "huashu-presentation.zip": "99a2eb0abc9c2d708e190f5015e12bcab04202aa3180488feaa633a97c7e5511",
-    "karpathy-guidelines.zip": "f32b88299d5c958204184ca59094345835d92c7188f93425b129ad9fc2af2582",
-    "manufacturing-oracle-mcp-0.1.0-20261024.zip": "9346392ff9a429fc401898e59bc57effd796376d12811f0ef19cf2a452b3229f",
-    "oracle-query.zip": "8ee2039b7b2a0ff27d8e45ffce0a1589ef6afd1b4352316b773031463b3bc092",
-    "personal-knowledge.zip": "b539a738f9c394cbd468049dec5c51bfe20aa45b88e3d254826dab1dd5fdac52",
-    "personal-memory.zip": "c6b2e1c3209ca90bd8b13eba3ea4af6d58a3dabdff1ce451c1497f8a0511313e",
-    "presentation.zip": "c824d46cca1b84b390bdaddbb26250fcd066a1de5523d8c0cfae8a5f08083e0b",
-    "web-api-discovery.zip": "2f1b94895d72f75f9ddff4a63fff84c6f10d0427ec32f43d74bad4d57e37e5eb",
-    "web-interface.zip": "468df70e67f9326a65d1e394838ff2cddf6bb94adefa68b44aa11f578c539d3f",
-    "website-rebuild.zip": "e912d36d65cfcad8b936e68eea1565a168ccdeb6a253590748ac41e5a22370da",
-    "work-context-catalog.zip": "b361ffb398730918e615e480c4da6b906116d880c1fc1dddf36e58b2689fbf35",
-    "등록_설치_안내.html": "6e7104fdbb6aedd9af3e4fd5b2fde6c0d011a21f20972038d4a2baf90e6fa343"
+    "SHA256SUMS.txt": "d22e1ae0cc31de949ac60cc42e5090e291268a92d2118de65e703d0ea694c3e8",
+    "asset-factory.zip": "f6b1d1121edcbfc9d81d91f278f48198ab15f833cd2a8c406f523561952737e8",
+    "data-query-demo.zip": "454e2ac403b331f54c2a90472880405fbc1696f8d194a608d31ba36a97fdf714",
+    "datalake-query.zip": "6edf8e0aa6d0782d2bc833582e54332cb59876527d948fdbf669a2d7844c4a8c",
+    "ehub-query.zip": "14f6232363203800a812508af7a9b88eb8636acbd4615bd9b5894534d97cd9bb",
+    "excel-to-pipeline.zip": "5b9cbb3fa2067d51776453eb64ea7ba1ac51586064793726fa70586d52b38004",
+    "fast-anything.zip": "5fa144b63910e9ffc0dc85326908d639a4cd57e5c0afec44f7bd17797ad47762",
+    "file-organizer.zip": "bfec1af773b36fa5265fdef2188a2d7199e823c238d9899e3058256286d464ea",
+    "find-skills.zip": "4ae3261390b8d6e9912dbcdb7b15ad50e53771282f588844ae769cd17aabc2a5",
+    "html-report.zip": "5a02cc348208692749f13b68114681844c4ce3ae61dbde4b0ff74f908b2eafc9",
+    "huashu-presentation.zip": "1c8d94d55d8c1ea033027d8cc0b30829863248a80aabbda2c433b0e4eaf3371d",
+    "karpathy-guidelines.zip": "37934e98bb7eeb4f33c7f217ff100453b78fd9a60aa4e2de5e83de6c398af648",
+    "manufacturing-oracle-mcp-0.1.1-20261130.zip": "371f90c5088e4ea0da670754369963238307c32dcc5811ea9a0f86898b7810d0",
+    "oracle-query.zip": "100192be6bddc004999fcff43c1e19d48d9eeab61b5663d7c2f72a3d76fb28f8",
+    "personal-knowledge.zip": "a2ba3b4914529186abc00f402a2b9fcb8c416e67cffce6063496ae371c3a22e8",
+    "personal-memory.zip": "f7038e07d08feccbf6e4735171b474e8ac7bc83a0c84dbacbc7ce81353c78587",
+    "presentation.zip": "ec977614a1ef1d868f9e293c2ca9c66ca0b0ce0c712ba40b9174a572563214be",
+    "web-api-discovery.zip": "0f974dc03b5fb0996cb16639c6ace55a9dd96111a45bc921ef480d05f1ae9e5c",
+    "web-interface.zip": "edc2cb441503cd3a043446220e8658cc49c6f00661b9d964320ae94177a890b3",
+    "website-rebuild.zip": "030b4c4ee6a37c5ccedf01da4faa56f07abdb5b1c863e7a2a0b301123abc1965",
+    "work-context-catalog.zip": "dddeb5085fed5d87beddcb0c058dffcc0d2e1b7cc9783393ed17a708d5ff5b92",
+    "workflow-review.zip": "72486098a6da772c6abeb9b98310a285da6e4760e6bc99f374b65ccad94ab643",
+    "등록_설치_안내.html": "462d89bf49403f4673458a680a4e2c34d1c0760242abbbf618430f56a9ccea68"
   }
 }

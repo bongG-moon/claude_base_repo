@@ -266,6 +266,10 @@ def _draft_details(candidate, sources, error):
     return {'steps': steps, 'branches': branches}, {'terms': terms, 'rules': rules}
 
 
+class DraftError(ValueError):
+    """A JSON location containing no user-provided values."""
+
+
 def _draft_candidates(draft, sources_by_workflow):
     if draft is None:
         return {}
@@ -277,18 +281,30 @@ def _draft_candidates(draft, sources_by_workflow):
         raise ValueError(error)
     accepted = {}
     total = 0
-    for candidate in candidates:
+    for index, candidate in enumerate(candidates):
+        path = f'$.workflows[{index}]'
         if not isinstance(candidate, dict) or set(candidate) - {'id', 'facts', 'flow', 'domain_knowledge'}:
-            raise ValueError(error)
+            raise DraftError(path)
         key, facts = candidate.get('id'), candidate.get('facts', {})
         if not isinstance(key, str) or key not in sources_by_workflow or key in accepted or not isinstance(facts, dict) or set(facts) - set(SECTIONS):
-            raise ValueError(error)
+            raise DraftError(path)
         rows = {}
         for section, claims in facts.items():
-            rows[section] = [_draft_row(claim, {'text': 240}, sources_by_workflow[key], error)
-                             for claim in _draft_list(claims, 8, error)]
+            rows[section] = []
+            try:
+                _draft_list(claims, 8, error)
+            except ValueError as exc:
+                raise DraftError(f'{path}.facts.{section}') from exc
+            for pos, claim in enumerate(claims):
+                try:
+                    rows[section].append(_draft_row(claim, {'text': 240}, sources_by_workflow[key], error))
+                except ValueError as exc:
+                    raise DraftError(f'{path}.facts.{section}[{pos}]') from exc
             total += len(rows[section])
-        flow, domain = _draft_details(candidate, sources_by_workflow[key], error)
+        try:
+            flow, domain = _draft_details(candidate, sources_by_workflow[key], error)
+        except ValueError as exc:
+            raise DraftError(path + '.flow / .domain_knowledge') from exc
         total += len(flow['steps']) + sum(1 + len(b['paths']) for b in flow['branches'])
         total += len(domain['terms']) + len(domain['rules'])
         accepted[key] = {'facts': rows, 'flow': flow, 'domain_knowledge': domain}

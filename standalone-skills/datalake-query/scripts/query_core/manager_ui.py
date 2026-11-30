@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import secrets
 import threading
 import time
@@ -30,7 +31,7 @@ select{font:inherit;width:100%;padding:9px;border:1px solid #d9e2ed;border-radiu
 <div class="workspace"><section class="panel" aria-label="저장 목록"><div class="toolbar"><div class="tabs" role="tablist" aria-label="목록 선택"><button class="tab" id="profilesTab" role="tab" aria-selected="true"><span id="profileTabLabel">DB 연결</span><span class="count" id="profileTabCount">0</span></button><button class="tab" id="queriesTab" role="tab" aria-selected="false">저장 쿼리<span class="count" id="queryTabCount">0</span></button></div><input class="search" id="search" type="search" aria-label="목록 검색" placeholder="DB 이름으로 검색"></div><div class="results"><span id="found">전체 0개</span><span>선택하여 상세 보기</span></div><div class="table-scroll"><table><thead id="columns"></thead><tbody id="rows"></tbody></table><div class="empty" id="empty">아직 등록된 DB가 없습니다.</div></div></section>
 <aside class="panel detail"><section id="editor"><div class="eyebrow" id="editorEyebrow">CONNECTION</div><h2 id="formTitle">새 DB 연결</h2><p id="editorDescription">설정을 저장하며, DB에는 접속하지 않습니다.</p>
 <form id="profileForm" autocomplete="off"><div class="field" id="nameField"><label for="name" id="nameLabel">DB 이름</label><input id="name" maxlength="80" required placeholder="예: 생산 DB"></div>
-<fieldset id="oracleFields"><div class="field"><label for="user">사용자 아이디</label><input id="user" maxlength="16000" required placeholder="예: report_reader" autocomplete="off" autocapitalize="none" spellcheck="false"></div><div class="field"><label for="password">비밀번호</label><input id="password" type="password" maxlength="16000" autocomplete="new-password" spellcheck="false"><div class="hint" id="passwordHint">새 연결의 비밀번호를 입력하세요.</div></div><div class="field"><label for="dsn">DSN 접속 정보</label><textarea id="dsn" required maxlength="16000" spellcheck="false" placeholder="db.example.internal:1521/PROD&#10;&#10;또는 TNS 접속 정보&#10;(DESCRIPTION=&#10;  (ADDRESS=(PROTOCOL=TCP)(HOST=db.example.internal)(PORT=1521))&#10;  (CONNECT_DATA=(SERVICE_NAME=PROD))&#10;)"></textarea><div class="hint">host:port/service 또는 여러 줄 TNS 정보를 붙여 넣으세요.</div></div></fieldset>
+<fieldset id="oracleFields"><div class="field"><label for="user">사용자 아이디</label><input id="user" maxlength="16000" required placeholder="예: report_reader" autocomplete="off" autocapitalize="none" spellcheck="false"></div><div class="field"><label for="password">비밀번호</label><input id="password" type="password" maxlength="16000" autocomplete="new-password" spellcheck="false"><div class="hint" id="passwordHint">새 연결의 비밀번호를 입력하세요.</div></div><div class="field"><label for="dsn">DSN 접속 정보</label><textarea id="dsn" required maxlength="16000" spellcheck="false" placeholder="db.example.internal:1521/PROD&#10;&#10;또는 TNS 접속 정보&#10;(DESCRIPTION=&#10;  (ADDRESS=(PROTOCOL=TCP)(HOST=db.example.internal)(PORT=1521))&#10;  (CONNECT_DATA=(SERVICE_NAME=PROD))&#10;)"></textarea><div class="hint">host:port/service 또는 여러 줄 TNS 정보를 붙여 넣으세요.</div></div><details><summary>고급 연결 설정</summary><label for="mode">Oracle 연결 방식</label><select id="mode"><option value="thin">Thin (기본)</option><option value="thick">Thick (설치된 Oracle Client 사용)</option></select><div id="clientDirField" hidden><label for="client_lib_dir">Oracle Client 폴더 (선택)</label><input id="client_lib_dir" maxlength="4096" placeholder="예: C:&#92;Oracle&#92;instantclient"><div class="hint">이 PC에 설치한 회사 승인 Client 폴더입니다. 기본 검색 경로를 쓰면 비워 둡니다.</div></div></details></fieldset>
 <fieldset id="lakeFields" hidden disabled><div class="field"><label for="user_id">사번</label><input id="user_id" maxlength="16000" required placeholder="예: 12345678" autocomplete="off" spellcheck="false"></div><div class="field"><label for="token" id="tokenLabel">개인 토큰</label><input id="token" type="password" maxlength="16000" autocomplete="new-password" spellcheck="false"><div class="hint" id="tokenHint">새 연결의 개인 토큰을 입력하세요.</div></div>
 <fieldset id="sdkFields" hidden disabled><div class="field"><label for="s3_access_key">S3 Access Key</label><input id="s3_access_key" type="password" maxlength="16000" autocomplete="new-password" spellcheck="false"><div class="hint" id="s3AccessHint">S3 Access Key를 입력하세요.</div></div><div class="field"><label for="s3_secret_key">S3 Secret Key</label><input id="s3_secret_key" type="password" maxlength="16000" autocomplete="new-password" spellcheck="false"><div class="hint" id="s3SecretHint">S3 Secret Key를 입력하세요.</div></div><div class="key-help"><a id="myKeyLink" href="https://lake.skhynix.com/myprofile/mykey" target="_blank" rel="noopener noreferrer">JWT와 S3 키가 없나요? MyKey에서 발급하기 ↗</a><p>SSO 로그인 후 MyKey에서 사번, JWT, S3 Access Key와 S3 Secret Key를 확인해 이 창에 입력하세요.</p></div><details id="sdkAdvanced"><summary>고급 설정과 연결 별칭</summary><div class="field"><label for="lake_type">환경</label><select id="lake_type"><option value="prod">운영 (prod)</option><option value="dev">개발 (dev)</option></select></div><div id="aliasSlot"></div></details></fieldset>
 <fieldset id="directFields"><div class="field"><label for="api_base">회사 API 주소</label><input id="api_base" type="url" required maxlength="16000" placeholder="https://lake.example.internal" spellcheck="false"></div><div class="field"><label for="cluster">클러스터 이름 (선택)</label><input id="cluster" maxlength="16000" placeholder="예: reporting" spellcheck="false"></div><div class="field"><label for="tls_ca">인증서 파일 (선택)</label><input id="tls_ca" maxlength="16000" placeholder="예: C:/certificates/company-ca.pem" spellcheck="false"></div><label class="check"><input id="allow_cluster_start" type="checkbox"><span>조회할 때 내 클러스터 준비와 기동을 허용합니다.</span></label><label class="check"><input id="allow_http" type="checkbox"><span>회사에서 지정한 HTTP 주소 사용을 확인했습니다.</span></label><div class="hint">두 항목은 필요한 경우에만 직접 선택합니다. 저장만으로 클러스터를 기동하지 않습니다.</div></fieldset></fieldset>
@@ -48,7 +49,7 @@ function showError(error){notice(error instanceof TypeError?'관리 창의 연�
 function clearSecrets(){for(const key of ['password','token','s3_access_key','s3_secret_key'])$(key).value='';}
 function setFormBusy(value){for(const el of $('profileForm').elements)el.disabled=value;$('oracleFields').disabled=value||!isOracle;$('lakeFields').disabled=value||isOracle;$('sdkFields').disabled=value||!isSDK;$('directFields').disabled=value||isOracle||isSDK;}
 function secretState(saved,accessSaved=false,secretSaved=false){const key=isOracle?'password':'token';$(key).required=!saved;$(key+'Hint').textContent=saved?(isOracle?'비워 두면 저장된 비밀번호를 유지합니다. 변경할 때만 입력하세요.':isSDK?'비워 두면 저장된 JWT를 유지합니다.':'비워 두면 저장된 토큰을 유지합니다. 변경할 때만 입력하세요.'):(isOracle?'새 연결의 비밀번호를 입력하세요.':isSDK?'JWT를 입력하세요.':'새 연결의 개인 토큰을 입력하세요.');if(isSDK){for(const [field,hint,ready,label] of [['s3_access_key','s3AccessHint',accessSaved,'S3 Access Key'],['s3_secret_key','s3SecretHint',secretSaved,'S3 Secret Key']]){$(field).required=!ready;$(hint).textContent=ready?'비워 두면 저장된 '+label+'를 유지합니다.':label+'를 입력하세요.';}}}
-function formValues(){return isOracle?{user:$('user').value,password:$('password').value,dsn:$('dsn').value}:isSDK?{user_id:$('user_id').value,token:$('token').value,s3_access_key:$('s3_access_key').value,s3_secret_key:$('s3_secret_key').value,lake_type:$('lake_type').value}:{user_id:$('user_id').value,token:$('token').value,api_base:$('api_base').value,cluster:$('cluster').value,tls_ca:$('tls_ca').value,allow_cluster_start:$('allow_cluster_start').checked,allow_http:$('allow_http').checked};}
+function formValues(){return isOracle?{user:$('user').value,password:$('password').value,dsn:$('dsn').value,mode:$('mode').value,client_lib_dir:$('mode').value==='thick'?$('client_lib_dir').value:''}:isSDK?{user_id:$('user_id').value,token:$('token').value,s3_access_key:$('s3_access_key').value,s3_secret_key:$('s3_secret_key').value,lake_type:$('lake_type').value}:{user_id:$('user_id').value,token:$('token').value,api_base:$('api_base').value,cluster:$('cluster').value,tls_ca:$('tls_ca').value,allow_cluster_start:$('allow_cluster_start').checked,allow_http:$('allow_http').checked};}
 function finish(message){sessionClosed=true;clearSecrets();$('app').replaceChildren();const end=document.createElement('section');end.className='closed';const title=document.createElement('h1');title.textContent=message;const text=document.createElement('p');text.textContent='이 브라우저 탭을 닫아도 됩니다.';end.append(title,text);$('app').append(end);}
 function cell(row,value,cls){const el=document.createElement('td');if(cls){const span=document.createElement('span');span.className=cls;span.textContent=value;el.append(span);}else el.textContent=value;row.append(el);}
 function render(){for(const [key,id] of [['profiles','profile'],['queries','query']]){$(id+'Count').textContent=catalog[key].length;$(id+'TabCount').textContent=catalog[key].length;}
@@ -57,10 +58,12 @@ function render(){for(const [key,id] of [['profiles','profile'],['queries','quer
  const needle=$('search').value.trim().toLocaleLowerCase();const items=catalog[view].filter(item=>(item.name+' '+(item.sourceName||'')).toLocaleLowerCase().includes(needle));$('found').textContent=needle?`${items.length}개 검색, 전체 ${catalog[view].length}개`:`전체 ${items.length}개`;$('rows').replaceChildren();
  for(const item of items){const row=document.createElement('tr');row.tabIndex=0;row.setAttribute('aria-label',item.name);row.classList.toggle('selected',selected===item.id);cell(row,item.name);cell(row,view==='profiles'?config.engineLabel:item.sourceName,view==='profiles'?'pill':null);row.onclick=()=>select(item);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(item);}};$('rows').append(row);}
  $('empty').hidden=items.length>0;$('empty').textContent=needle?'검색 결과가 없습니다.':view==='profiles'?(isSDK?'인증정보를 입력하면 테이블 경로로 조회할 수 있습니다.':'아직 등록된 DB가 없습니다. 오른쪽에서 첫 연결을 추가하세요.'):'아직 저장된 쿼리가 없습니다.';}
-function blank(){selectionRequest++;editing=null;selected=null;HTMLFormElement.prototype.reset.call($('profileForm'));setFormBusy(false);if(isSDK)$('name').value='Datalake';$('formTitle').textContent=isSDK?'Data Lake 인증정보':'새 DB 연결';$('save').textContent=isSDK?'인증정보 저장':'연결 저장';secretState(false);notice('');render();}
+function showOracleMode(){ $('clientDirField').hidden=$('mode').value!=='thick'; }
+$('mode').onchange=showOracleMode;
+function blank(){selectionRequest++;editing=null;selected=null;HTMLFormElement.prototype.reset.call($('profileForm'));showOracleMode();setFormBusy(false);if(isSDK)$('name').value='Datalake';$('formTitle').textContent=isSDK?'Data Lake 인증정보':'새 DB 연결';$('save').textContent=isSDK?'인증정보 저장':'연결 저장';secretState(false);notice('');render();}
 function switchView(next){if(busy)return;selectionRequest++;view=next;selected=null;$('search').value='';notice('');render();}
 async function select(item){if(busy)return;const request=++selectionRequest;try{const data=await api(view==='profiles'?'profile':'query',{id:item.id});if(request!==selectionRequest)return;selected=item.id;
- if(view==='profiles'){editing=data.profile.id;$('name').value=data.profile.name;if(isOracle){$('user').value=data.profile.user;$('dsn').value=data.profile.dsn;}else if(isSDK){$('user_id').value=data.profile.user_id;$('lake_type').value=data.profile.lake_type||'prod';}else{for(const key of ['user_id','api_base','cluster','tls_ca'])$(key).value=data.profile[key]||'';for(const key of ['allow_cluster_start','allow_http'])$(key).checked=data.profile[key]===true;}clearSecrets();secretState(isOracle?data.profile.passwordSaved:data.profile.tokenSaved,data.profile.s3AccessKeySaved,data.profile.s3SecretKeySaved);$('formTitle').textContent=isSDK?'Data Lake 인증정보':'DB 연결 수정';$('save').textContent='변경 저장';}
+ if(view==='profiles'){editing=data.profile.id;$('name').value=data.profile.name;if(isOracle){$('user').value=data.profile.user;$('dsn').value=data.profile.dsn;$('mode').value=data.profile.mode;$('client_lib_dir').value=data.profile.client_lib_dir;showOracleMode();}else if(isSDK){$('user_id').value=data.profile.user_id;$('lake_type').value=data.profile.lake_type||'prod';}else{for(const key of ['user_id','api_base','cluster','tls_ca'])$(key).value=data.profile[key]||'';for(const key of ['allow_cluster_start','allow_http'])$(key).checked=data.profile[key]===true;}clearSecrets();secretState(isOracle?data.profile.passwordSaved:data.profile.tokenSaved,data.profile.s3AccessKeySaved,data.profile.s3SecretKeySaved);$('formTitle').textContent=isSDK?'Data Lake 인증정보':'DB 연결 수정';$('save').textContent='변경 저장';}
  else{$('queryTitle').textContent=data.query.name;$('querySource').textContent=data.sourceName;$('queryDescription').textContent=data.query.description||'';$('sql').textContent=data.query.sql;$('parameters').textContent=JSON.stringify(data.query.parameters||{},null,2);$('queryBody').hidden=false;}notice('');render();}catch(error){if(request===selectionRequest)showError(error);}}
 async function refresh(){const data=await api('catalog');catalog=data;render();}
 $('profilesTab').onclick=()=>switchView('profiles');$('queriesTab').onclick=()=>switchView('queries');$('search').oninput=render;
@@ -124,6 +127,8 @@ class ManagerServer(ThreadingHTTPServer):
                        {'id', 'name', 'user_id', 'token', 'api_base', 'cluster', 'tls_ca', 'allow_cluster_start', 'allow_http'})
         fields = {'catalog': set(), 'profile': {'id'}, 'query': {'id'},
                   'save': save_fields, 'close': set(), 'detach': set()}
+        if action == 'save' and self.engine == 'oracle':
+            fields['save'].update({'mode', 'client_lib_dir'} & data.keys())
         if not isinstance(action, str) or action not in fields or set(data) - {'action'} != fields[action]:
             raise InputError('지원하는 관리 동작만 요청해 주세요.')
         if action == 'catalog':
@@ -139,7 +144,8 @@ class ManagerServer(ThreadingHTTPServer):
             info = {'id': profile['id'], 'name': profile['name']}
             if self.engine == 'oracle':
                 info.update(user=credentials.get('user', ''), dsn=credentials.get('dsn', ''),
-                            passwordSaved=bool(credentials.get('password')))
+                            passwordSaved=bool(credentials.get('password')), mode=profile.get('mode', 'thin'),
+                            client_lib_dir=profile.get('client_lib_dir', ''))
             elif self.engine == 'datalake':
                 info.update(user_id=credentials.get('user_id', ''), tokenSaved=bool(credentials.get('token')),
                             s3AccessKeySaved=bool(credentials.get('s3_access_key')),
@@ -176,6 +182,22 @@ class ManagerServer(ThreadingHTTPServer):
         if self.engine == 'oracle':
             if not all((profile['name'], data['user'].strip(), secret, data['dsn'].strip())):
                 raise InputError('DB 이름, 아이디, 비밀번호와 DSN을 모두 입력해 주세요.')
+            if 'mode' in data or 'client_lib_dir' in data:
+                mode = data.get('mode', profile.get('mode', 'thin'))
+                folder = data.get('client_lib_dir', profile.get('client_lib_dir', ''))
+                if mode not in ('thin', 'thick') or not isinstance(folder, str) or len(folder)>4096:
+                    raise InputError('Oracle 연결 방식과 Client 폴더를 확인해 주세요.')
+                folder = folder.strip()
+                if mode == 'thick' and folder and folder != profile.get('client_lib_dir'):
+                    directory = Path(folder)
+                    if (chr(0) in folder or folder.startswith(('\\\\', '//')) or not directory.is_absolute()
+                            or not directory.is_dir()):
+                        raise InputError('이 PC에 설치된 Oracle Client 폴더의 절대경로를 지정해 주세요.')
+                profile['mode'] = mode
+                if mode == 'thick' and folder:
+                    profile['client_lib_dir'] = folder
+                else:
+                    profile.pop('client_lib_dir', None)
             credentials = {'user': data['user'].strip(), 'password': secret, 'dsn': data['dsn'].strip()}
         elif self.engine == 'datalake':
             if data['lake_type'] not in ('prod', 'dev'):

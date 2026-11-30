@@ -81,6 +81,15 @@ class FreeHtmlPresentationTests(unittest.TestCase):
         self.assertFalse(p.has('data-edit'))
         self.assertTrue(all(n.has('data-edit') for n in parsed.root.nodes() if n.tag in {'h2','th','td'}))
 
+    def test_incomplete_edit_coverage_warns_only_for_visible_unmarked_copy(self):
+        self.page('<section class="slide"><h1 data-edit>제목 <strong>강조</strong></h1>'
+                  '<p>빠진 설명</p><p data-no-edit>고정</p>'
+                  '<aside><p>메모</p></aside><p hidden>숨김</p></section>')
+        warnings = self.build()['warnings']
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('문구 1개', warnings[0])
+        self.assertIn('빠진 설명', warnings[0])
+
     def test_script_and_network_inputs_are_rejected_without_output(self):
         cases = [
             ('<script>alert(1)</script>', ''),

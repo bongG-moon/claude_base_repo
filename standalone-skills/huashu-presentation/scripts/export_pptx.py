@@ -144,7 +144,7 @@ async def runtime_browser(explicit):
         return str(path)
 
 
-async def measure(engine, sources, browser_path, selector, asset_dir, scale, hashes, evidence):
+async def measure(engine, sources, browser_path, selector, asset_dir, scale, hashes, evidence, template_size=None):
     from playwright.async_api import async_playwright
     pages = []
     async with async_playwright() as playwright:
@@ -193,6 +193,11 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
                 for index, measured_page in enumerate(measured):
                     if measured_page['w'] <= 0 or measured_page['h'] <= 0 or not measured_page['els']:
                         raise ValueError('숨겨져 있거나 비어 있는 장이 있습니다. 장별 HTML 또는 모든 장이 보이는 원본을 사용하세요.')
+                    if template_size:
+                        # The engine scales both axes by width; tolerate only rounding.
+                        target_height = measured_page['w'] * template_size[1] / template_size[0]
+                        if abs(measured_page['h'] - target_height) > 1:
+                            raise ValueError(f"HTML 장({measured_page['w']:g}×{measured_page['h']:g})과 PPTX 템플릿의 가로세로 비율이 다릅니다. 같은 비율의 템플릿을 선택하거나 HTML 크기를 맞추세요.")
                     await capture_rasters(selected.nth(index),measured_page,asset_dir,
                         f's{source_index+1:03d}_p{index+1:03d}')
                     for element in measured_page['els']:
@@ -246,7 +251,12 @@ def run(args):
         output.parent.mkdir(parents=True,exist_ok=True)
         asset_dir.mkdir()
         result['assetDirectory'] = str(asset_dir)
-        pages = asyncio.run(measure(engine,sources,browser_path,args.selector,asset_dir,args.scale,hashes,result))
+        template_size = None
+        if template:
+            from pptx import Presentation
+            template_deck = Presentation(str(template))
+            template_size = (template_deck.slide_width,template_deck.slide_height)
+        pages = asyncio.run(measure(engine,sources,browser_path,args.selector,asset_dir,args.scale,hashes,result,template_size))
         stage = asset_dir/'_staged.pptx'
         config = SimpleNamespace(html=str(sources[0]),out=str(stage),asset_dir=str(asset_dir),
             template=str(template) if template else None,layout=args.layout,skip_class=args.skip_class,
@@ -269,6 +279,10 @@ def run(args):
     except SystemExit as error:
         result['error'] = str(error)
     finally:
+        if not result['ok'] and result.get('assetDirectory'):
+            with contextlib.suppress(OSError):
+                Path(result['assetDirectory']).rmdir()
+                del result['assetDirectory']
         if hashes:
             result['inputHashes'] = [{'path':path,'before':before,'after':digest(Path(path)) if Path(path).is_file() else None} for path,before in hashes.items()]
             result['inputsPreserved'] = all(v['before']==v['after'] for v in result['inputHashes'])

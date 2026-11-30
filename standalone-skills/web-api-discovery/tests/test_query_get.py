@@ -1,5 +1,6 @@
 """Offline local HTTP server exercises the actual CLI without external data."""
 import json
+import io
 import importlib.util
 import os
 from pathlib import Path
@@ -140,14 +141,10 @@ def test_https_and_ipv6_loopback_auth_are_allowed_without_external_network(tmp_p
     query=importlib.util.module_from_spec(spec);spec.loader.exec_module(query)
     monkeypatch.setenv('WEB_QUERY_TEST_TOKEN',SECRET)
     observed=[]
-    class Response:
-        def __enter__(self):return self
-        def __exit__(self,*args):pass
-        def read(self,limit):return b'{"data":[{"id":42}]}'
     class FakeOpener:
         def open(self,request,timeout):
             observed.append((request.full_url,request.get_header('Authorization')))
-            return Response()
+            return io.BytesIO(b'{"data":[{"id":42}]}')
     monkeypatch.setattr(query.urllib.request, 'build_opener', lambda *args:FakeOpener())
     for i,url in enumerate(('https://example.test/data','http://[::1]:10000/data')):
         output=tmp_path/f'allowed-{i}.jsonl'
@@ -157,3 +154,27 @@ def test_https_and_ipv6_loopback_auth_are_allowed_without_external_network(tmp_p
         assert json.loads(output.read_text(encoding='utf-8'))=={'id':42}
         assert SECRET not in out.err+out.out
     assert len(observed)==2 and all(header=='Bearer '+SECRET for _,header in observed)
+
+
+def test_preview_preserves_full_local_rows_and_reports_deadline(tmp_path, monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location('query_preview', SCRIPT)
+    query = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(query)
+    row = {str(i): '한' * 20000 for i in range(20)}
+    raw = json.dumps({'data': [row]}, ensure_ascii=False).encode()
+    clock = [1.]
+    class Opener:
+        def open(self, request, timeout):
+            if 'page=2&' in request.full_url or request.full_url.endswith('page=2'):
+                clock[0] += 2
+            return io.BytesIO(raw)
+    monkeypatch.setattr(query.urllib.request, 'build_opener', lambda *a: Opener())
+    monkeypatch.setattr(query.time, 'monotonic', lambda: clock[0])
+    out = tmp_path / 'sample.jsonl'
+    assert query.main(['--url','https://example.test/data','--output',str(out),
+                       '--page-size','1','--preview','1','--deadline','1']) == 0
+    receipt = capsys.readouterr().out
+    msg = json.loads(receipt)
+    assert len(receipt.encode()) <= 8193 and msg['previewTruncated']
+    assert msg['stop_reason'] == 'deadline' and msg['status'] == 'partial' and not msg['complete']
+    assert json.loads(out.read_text(encoding='utf-8')) == row

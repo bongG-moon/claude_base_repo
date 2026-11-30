@@ -55,6 +55,29 @@ class KnowledgeWorkflowCLI(unittest.TestCase):
         self.assertEqual(run.returncode, expect, run.stderr)
         return json.loads(run.stdout) if expect == 0 else run.stderr
 
+    def test_project_scope_filters_external_mixed_and_unknown_sessions_before_delivery(self):
+        marker = 'OUTSIDE_PRIVATE_MARKER'
+        for name, directories in [('outside', [self.root]), ('mixed', [self.project, self.root]), ('unknown', [None])]:
+            records = []
+            for cwd in directories:
+                record = self.row('user', marker)
+                record['sessionId'] = name
+                record['cwd'] = str(cwd) if cwd else None
+                records.append(json.dumps(record))
+            (self.sessions / (name + '.jsonl')).write_text('\n'.join(records), encoding='utf-8')
+        common = ['--root', self.project, '--profile-root', self.sessions, '--include-intents']
+        private = self.root / 'evidence.json'
+        output = self.root / 'project-results'
+        report = self.run_cli(*common, '--session-scope', 'project', '--output', output, '--evidence-out', private)
+        self.assertEqual(report['observed_sessions'], 1)
+        self.assertEqual(report['session_skip_reasons']['outside_or_mixed_project'], 2)
+        self.assertEqual(report['session_skip_reasons']['unconfirmed_project'], 1)
+        for path in [private, *output.iterdir()]:
+            self.assertNotIn(marker, path.read_text(encoding='utf-8'))
+        full = self.run_cli(*common, '--output', self.root / 'all')
+        self.assertEqual(full['observed_sessions'], 4)
+        self.assertEqual(full['session_scope'], 'account')
+
     def test_native_trace_with_skill_query_and_historical_markdown(self):
         path = self.root / 'initial'
         private = self.root / '.work' / 'evidence.json'
@@ -70,6 +93,13 @@ class KnowledgeWorkflowCLI(unittest.TestCase):
         self.assertGreater(info['knowledge_coverage']['domain_rules'], 0)
         bundle = json.loads(private.read_text(encoding='utf-8'))['evidence']
         workflow, = bundle['workflows']
+        focused = self.run_cli('focus', '--evidence', private, '--id', workflow['id'],
+                               '--output', self.root / 'selected')
+        self.assertEqual(json.loads(Path(focused['evidence']).read_text(encoding='utf-8')), workflow)
+        template = json.loads(Path(focused['draft']).read_text(encoding='utf-8'))
+        self.assertEqual(template['workflows'], [{'id': workflow['id'], 'facts': {}}])
+        self.run_cli('focus', '--evidence', private, '--id', 'missing', '--output', self.root / 'missing', expect=2)
+        self.assertFalse((self.root / 'missing').exists())
         source = next(s for s in workflow['sources'] if s['kind'] == 'markdown')
         self.assertIn('설비 및 LOT별 비교표', source['text'])
         self.assertNotIn('unrelated_current_column', source['text'])

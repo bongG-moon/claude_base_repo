@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 
 CATEGORIES = {
     "문서": {".pdf", ".doc", ".docx", ".txt", ".md", ".hwp", ".hwpx"},
@@ -55,8 +57,14 @@ def fingerprint(path: Path) -> dict:
     return {"size": after.st_size, "sha256": digest}
 
 
-def save_new(path: Path, data: dict) -> None:
+def prepare_output(path: Path) -> None:
     checked(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    checked(path.parent, directory=True)
+
+
+def save_new(path: Path, data: dict) -> None:
+    prepare_output(path)
     with path.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(data, stream, ensure_ascii=False, indent=2)
         stream.write("\n")
@@ -106,13 +114,15 @@ def validate_moves(data: dict) -> tuple[Path, list]:
     if not isinstance(moves, list) or len(moves) > 500:
         raise ValueError("이동 항목 수가 올바르지 않습니다.")
     names = set()
-    for row in moves:
+    for index, row in enumerate(moves, 1):
+        if not isinstance(row, dict) or type(row.get("size")) is not int or not 0 <= row["size"] <= MAX_SIZE:
+            raise ValueError(f"{index}번 이동 항목의 형식 또는 파일 크기가 잘못됐습니다. 계획을 다시 만드세요.")
         name, category = row.get("name"), row.get("category")
         if not isinstance(name, str) or not name or any(c in name for c in '/\\:') or name in (".", ".."):
             raise ValueError("기록에 잘못된 파일 이름이 있습니다.")
-        if category not in CATEGORIES or Path(name).suffix.lower() not in CATEGORIES[category]:
+        if not isinstance(category, str) or category not in CATEGORIES or Path(name).suffix.lower() not in CATEGORIES[category]:
             raise ValueError("기록의 분류가 파일과 일치하지 않습니다.")
-        if name.casefold() in names or not isinstance(row.get("sha256"), str) or len(row["sha256"]) != 64:
+        if name.casefold() in names or not isinstance(row.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
             raise ValueError("기록에 중복 또는 잘못된 파일 정보가 있습니다.")
         names.add(name.casefold())
     return folder, moves
@@ -150,7 +160,7 @@ def execute(data: dict, output: Path, *, undo=False) -> dict:
     # 이동보다 먼저 독점적으로 기록 파일을 확보합니다. 기존 기록은 덮어쓰지 않습니다.
     result = {"version": 1, "kind": "undo" if undo else "receipt", "folder": str(folder),
               "moves": [], "failures": [], "phase": "preflight", "plannedCount": len(moves) + len(blocked)}
-    checked(output)
+    prepare_output(output)
     with output.open("x", encoding="utf-8", newline="\n") as log:
         def flush():
             recorded = {row.get("name") for row in result["moves"] + result["failures"]}
@@ -193,8 +203,6 @@ def default_record(kind: str) -> Path:
     # 자료의 이동 위치는 바꾸지 않고 이 스킬의 계획과 기록만 한곳에 둡니다.
     area = '.work' if kind == 'plan' else 'outputs'
     target = Path.cwd() / 'file-organizer' / area / (kind + '-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.json')
-    checked(target)
-    target.parent.mkdir(parents=True, exist_ok=True)
     return target
 
 
@@ -203,7 +211,9 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("plan"); p.add_argument("--folder", type=Path, required=True); p.add_argument("--output", type=Path)
     p = sub.add_parser("apply"); p.add_argument("--plan", type=Path, required=True); p.add_argument("--receipt", type=Path)
-    p = sub.add_parser("undo"); p.add_argument("--receipt", type=Path, required=True); p.add_argument("--output", type=Path, required=True)
+    p = sub.add_parser("undo"); p.add_argument("--receipt", type=Path, required=True); p.add_argument("--output", type=Path)
+    for command in sub.choices.values():
+        command.add_argument("--full", action="store_true", help="파일에 보존된 전체 기록도 화면에 출력")
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
@@ -215,8 +225,19 @@ def main(argv=None) -> int:
             result = execute(load(args.plan), args.receipt)
             result['recordPath'] = str(args.receipt)
         else:
+            args.output = args.output or default_record('undo')
             result = execute(load(args.receipt), args.output, undo=True)
-        print(json.dumps(result, ensure_ascii=False))
+            result["recordPath"] = str(args.output)
+        response = dict(result)
+        if not args.full:
+            for key in ("moves", "skipped", "blocked", "failures"):
+                if key in result:
+                    response[key + "Count"] = len(result[key])
+                    response[key] = [{k: v for k, v in row.items() if k != "sha256"} for row in result[key][:5]]
+            response["totalMoveBytes"] = sum(row["size"] for row in result["moves"])
+            response["categories"] = dict(Counter(row["category"] for row in result["moves"]))
+            response["examplesLimit"] = 5
+        print(json.dumps(response, ensure_ascii=False))
         return 1 if result.get("failures") else 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False))

@@ -1,0 +1,208 @@
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import unittest
+
+
+script = Path(__file__).resolve().parents[1] / "standalone-skills/workflow-review/scripts/patterns.py"
+spec = importlib.util.spec_from_file_location("workflow_patterns_test_module", script)
+patterns = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = patterns
+spec.loader.exec_module(patterns)
+
+
+class Conversation:
+    def __init__(self, prefix):
+        self.prefix = prefix
+        self.rows = []
+        self.request()
+
+    def request(self):
+        self.rows.append({"type": "user", "uuid": f"{self.prefix}-{len(self.rows)}",
+                          "message": {"content": "민감한 주문 내용"}})
+
+    def tool(self, name, args, result, error=False):
+        cid = f"{self.prefix}:{len(self.rows)}"
+        self.rows.append({"type": "assistant", "message": {"id": cid, "content": [
+            {"type": "tool_use", "id": cid, "name": name, "input": args}]}})
+        self.rows.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": cid, "is_error": error, "content": result}]}})
+
+    def read(self, text, offset=1, path="민감한 고객 파일.csv"):
+        self.tool("Read", {"file_path": path, "offset": offset}, text)
+
+
+def report(*conversations, installed=()):
+    return patterns.summarize([patterns.analyze(iter(c.rows), f"S{i}") for i, c in enumerate(conversations, 1)], installed)
+
+
+class WorkflowPatternTests(unittest.TestCase):
+    def test_duplicate_reads_require_same_content_range_and_task(self):
+        c = Conversation("private-id")
+        for content, offset in [("가", 1), ("나", 2), ("가", 1), ("다", 1)]:
+            c.read(content, offset)
+        c.tool("Edit", {"file_path": "민감한 고객 파일.csv"}, "ok")
+        c.read("다")
+        c.read("File unchanged since last read.")
+        c.read("File unchanged since last read.")
+        c.rows.append({"type": "system", "subtype": "compact_boundary"})
+        c.read("다")
+        c.request()
+        c.read("다")
+        findings = report(c, c)["findings"]  # forked transcript or multiple references
+        self.assertEqual(1, len(findings))
+        self.assertEqual(("duplicate_read", 1, 1), (findings[0]["kind"], findings[0]["count"], findings[0]["observedChars"]))
+        self.assertNotIn("민감한", json.dumps(findings, ensure_ascii=False))
+        self.assertNotIn("private-id", str(findings))
+
+    def test_data_volume_measures_only_delivered_text_not_the_database_size(self):
+        c = Conversation("private")
+        chars = patterns.LARGE_TEXT + 6
+        text = "핵" * chars
+        c.read(text)
+        c.read(text)
+        c.tool("Bash", {"command": "python secret.py"}, [{"type": "text", "text": text}])
+        c.tool("mcp__private__something", {}, text)
+        c.tool("Read", {"file_path": "private.pdf"}, [{"type": "image", "data": text}])
+        f = {f["kind"]: f for f in report(c)["findings"]}
+        self.assertEqual((3, chars * 3), (f["large_data"]["count"], f["large_data"]["observedChars"]))
+        self.assertEqual(1, f["duplicate_read"]["count"])
+        self.assertNotIn("핵", json.dumps(f, ensure_ascii=False))
+
+    def test_recurring_output_verified_and_installed_match(self):
+        def workflow(series):
+            c = Conversation(series)
+            c.tool("mcp__warehouse__query_dataset", {"dataset_key": "민감한 DB키"},
+                   '{"complete":true,"row_count":50}')
+            c.tool("Bash", {"command": "python 집계.py"}, "ok")
+            c.tool("Write", {"file_path": "민감한 보고서.html", "content": "확정된 결과"}, "ok")
+            c.read("     1\t확정된 결과", path="민감한 보고서.html")
+            return c
+        a, b, d, bad = (workflow(s) for s in "abcd")
+        bad.tool("Bash", {"command": "python post.py"}, "error", True)
+        self.assertEqual([], report(a, a, b, bad)["findings"])
+        findings = report(a, a, b, d, bad, installed=["html-report", "private"])["findings"]
+        self.assertEqual(1, len(findings))
+        self.assertEqual("recurring_workflow", findings[0]["kind"])
+        self.assertEqual(3, findings[0]["count"])
+        self.assertEqual(["데이터 조회", "Python 처리", "HTML 생성"], findings[0]["steps"])
+        self.assertEqual(["html-report"], findings[0]["installedSkills"])
+        for secret in ("민감한", "확정된 결과", "집계.py", "warehouse"):
+            self.assertNotIn(secret, json.dumps(findings, ensure_ascii=False))
+        d.tool("Bash", {"command": "python more.py"}, "working")
+        self.assertEqual([], report(a, b, d)["findings"])
+
+    def test_generic_actions_and_unverified_creation_do_not_imply_reusable_success(self):
+        jobs = []
+        for s in range(3):
+            c = Conversation(str(s))
+            c.read("source", path="app.py")
+            c.tool("Edit", {"file_path": "app.py"}, "ok")
+            c.tool("Bash", {"command": "pytest"}, "1 passed")
+            c.request()
+            c.read("source")
+            c.tool("Write", {"file_path": "report.html", "content": "saved"}, "ok")
+            c.read("mismatch", path="report.html")
+            jobs.append(c)
+        self.assertEqual([], report(*jobs)["findings"])
+
+    def test_own_skill_rolls_back_observations_and_usage_for_its_turn(self):
+        c = Conversation("scope")
+        c.read("real data")
+        c.read("real data")
+        c.request()
+        c.read("audit detail")
+        c.read("audit detail")
+        c.tool("Skill", {"skill": "workflow-review"}, "ok")
+        result = report(c)
+        self.assertEqual(1, result["findings"][0]["count"])
+        self.assertEqual(1, result["tasksReviewed"])
+        self.assertEqual(2, result["usage"]["messagesWithMissingUsage"])
+
+    def test_direct_installed_runner_also_excludes_only_its_own_turn(self):
+        packaged = 'C:/한글 폴더/.claude/skills/workflow-review/source/skills/workflow-review/scripts/review.py'
+        local = 'C:/hermes/standalone-skills/workflow-review/scripts/review.py'
+        for command in (f'python -X utf8 -B "{packaged}" --project "." --scope project',
+                        f'& "C:/Python/python.exe" "{local}" --project C:/work --session-id id'):
+            c = Conversation("session")
+            c.read("real")
+            c.read("real")
+            c.request()
+            c.read("audit")
+            c.read("audit")
+            c.tool("PowerShell", {"command": command.replace("/", "\\")}, "receipt")
+            result = report(c)
+            self.assertEqual(1, result["tasksReviewed"])
+            self.assertEqual(1, result["findings"][0]["count"])
+            self.assertEqual(2, result["usage"]["messagesWithMissingUsage"])
+        for command in ('python unrelated/review.py --project . --scope project',
+                        f'echo python "{packaged}" --project . --scope project',
+                        f'python -c "log" "{packaged}" --project . --scope project',
+                        f'python "{packaged}" --user-file foo'):
+            self.assertFalse(patterns.invokes_review(command))
+
+    def test_usage_is_field_specific_and_deduplicated(self):
+        c = Conversation("x")
+        def message(mid, data):
+            return {"type": "assistant", "message": {"id": mid, "usage": data, "content": []}}
+        c.rows.extend([message("one", {"input_tokens": 8, "output_tokens": 1}),
+                       message("one", {"input_tokens": 8, "output_tokens": 4}),
+                       message("two", {"input_tokens": 7, "output_tokens": 2, "cache_read_input_tokens": 0})])
+        usage = report(c, c)["usage"]
+        self.assertEqual(15, usage["input_tokens"])
+        self.assertEqual(6, usage["output_tokens"])
+        self.assertIsNone(usage["cache_read_input_tokens"])
+        c.rows.append(message(None, {"input_tokens": 8}))
+        self.assertIsNone(report(c)["usage"]["input_tokens"])
+
+    def test_local_call_and_provider_ids_can_repeat_in_independent_tasks(self):
+        a, b = Conversation("a"), Conversation("b")
+        for c in (a, b):
+            c.prefix = "reused-provider-id"
+            c.read("same")
+            c.read("same")
+            for row in c.rows:
+                if row["type"] == "assistant":
+                    row["message"]["usage"] = {"input_tokens": 2}
+        result = report(a, a, b)
+        self.assertEqual(2, result["findings"][0]["count"])
+        self.assertEqual(8, result["usage"]["input_tokens"])
+        self.assertEqual(2, result["tasksReviewed"])
+
+    def test_changing_daily_inputs_require_a_matching_operation_or_dataset(self):
+        def reports(command):
+            jobs = []
+            for day in range(3):
+                c = Conversation(str(day))
+                c.read("raw rows", path=f"input-{day}.csv")
+                c.tool("Bash", {"command": command}, "ok")
+                c.tool("Write", {"file_path": "report.html", "content": "ok"}, "saved")
+                c.read("ok", path="report.html")
+                jobs.append(c)
+            return report(*jobs)
+        self.assertEqual([], reports("python main.py")["findings"])
+        self.assertEqual(3, reports("python normalize_production.py")["findings"][0]["count"])
+        jobs = []
+        for day in range(3):
+            c = Conversation(str(day))
+            c.tool("mcp__warehouse__run_sql", {"sql": f"query {day}"}, '{"complete": true}')
+            c.tool("Write", {"file_path": "report.html", "content": "ok"}, "saved")
+            c.read("ok", path="report.html")
+            jobs.append(c)
+        self.assertEqual([], report(*jobs)["findings"])
+
+    def test_existing_invocation_is_not_an_invitation_to_duplicate_the_skill(self):
+        jobs = []
+        for day in range(3):
+            c = Conversation(str(day))
+            c.tool("Skill", {"skill": "private-company-skill"}, "ok")
+            c.tool("Bash", {"command": "python oracle-query/scripts/query.py execute --id 1"}, '{"ok":true,"complete":true,"savedRows":6}')
+            jobs.append(c)
+        summary = report(*jobs, installed=["oracle-query", "private-company-skill"])["findings"][0]
+        self.assertIn("이미 호출", summary["action"])
+        self.assertEqual(["oracle-query", "private-company-skill"], summary["installedSkills"])
+
+
+if __name__ == "__main__":
+    unittest.main()

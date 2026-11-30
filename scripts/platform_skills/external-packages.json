@@ -3,12 +3,12 @@
   "packages": [
     {
       "slug": "manufacturing-oracle-mcp",
-      "file": "manufacturing-oracle-mcp-0.1.0-20261024.zip",
+      "file": "manufacturing-oracle-mcp-0.1.1-20261130.zip",
       "packageId": "manufacturing-oracle-mcp",
       "type": "MCP/Tool",
-      "sha256": "9346392ff9a429fc401898e59bc57effd796376d12811f0ef19cf2a452b3229f",
+      "sha256": "371f90c5088e4ea0da670754369963238307c32dcc5811ea9a0f86898b7810d0",
       "sourceProject": "metadata_driven_v5",
-      "sourceArtifact": "delivery_archives/manufacturing-oracle-mcp-0.1.0-20261024.zip",
+      "sourceArtifact": "delivery_archives/manufacturing-oracle-mcp-0.1.1-20261130.zip",
       "sourceThread": "019ff2de-42ec-7f22-aeda-54f75450a1ae"
     }
   ]

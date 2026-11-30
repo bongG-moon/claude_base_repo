@@ -34,7 +34,11 @@ def create(destination: Path, name: str, description: str, body: Path) -> dict:
     destination.mkdir()
     with (destination / "SKILL.md").open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(content)
-    return {"status": "created", "path": str(destination / "SKILL.md"), "registeredInSession": False}
+    result = {"status": "created", "path": str(destination / "SKILL.md"), "registeredInSession": False}
+    lines = len(text.splitlines())
+    if lines > 500 or len(text) > 20000:
+        result.update(bodyLines=lines, bodyChars=len(text), advice="반복 예제와 드물게 쓰는 절차는 references/로 나눌 수 있습니다.")
+    return result
 
 
 def main() -> int:

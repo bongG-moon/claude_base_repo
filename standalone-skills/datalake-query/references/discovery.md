@@ -4,13 +4,13 @@
 
 ## 필요한 메타데이터만 확인하기
 
-현재 스킬 폴더의 `scripts/query.py`를 사용합니다. `auth setup`으로 설정한 인증정보를 재사용하고 사용자에게 받은 업무 범위와 스키마로 검색 범위를 좁힙니다. 조회 대상은 테이블 경로이며 테이블마다 DB를 등록하지 않습니다. 모르는 스키마나 테이블 이름을 실제 존재하는 값처럼 만들지 않습니다.
+업무 폴더를 유지하고 아래의 <실행 자료 절대경로>를 현재 SKILL.md 첫 안내에 나온 실제 실행 자료 폴더로 바꿉니다. `auth setup`으로 설정한 인증정보를 재사용하고 사용자에게 받은 업무 범위와 스키마로 검색 범위를 좁힙니다. 조회 대상은 테이블 경로이며 테이블마다 DB를 등록하지 않습니다. 모르는 스키마나 테이블 이름을 실제 존재하는 값처럼 만들지 않습니다.
 
 ```text
-python -X utf8 -B scripts/query.py discover tables --schema <스키마> --like <검색 패턴> --limit 100
-python -X utf8 -B scripts/query.py discover describe --table lake_catalog.<스키마>.<테이블>
-python -X utf8 -B scripts/query.py discover show-create --table lake_catalog.<스키마>.<테이블>
-python -X utf8 -B scripts/query.py discover explain --sql-file <검토할 SELECT 파일>
+python -X utf8 -B "<실행 자료 절대경로>/scripts/query.py" discover tables --schema <스키마> --like <검색 패턴> --limit 100
+python -X utf8 -B "<실행 자료 절대경로>/scripts/query.py" discover describe --table lake_catalog.<스키마>.<테이블>
+python -X utf8 -B "<실행 자료 절대경로>/scripts/query.py" discover show-create --table lake_catalog.<스키마>.<테이블>
+python -X utf8 -B "<실행 자료 절대경로>/scripts/query.py" discover explain --sql-file <검토할 SELECT 파일>
 ```
 
 인증 설정이 하나면 `--profile`을 지정하지 않습니다. 예전 인증 설정이 여러 개일 때만 사용할 계정을 확인해 `--profile <인증 설정 ID>`를 붙입니다. 이 ID는 조회할 DB나 테이블을 고르는 값이 아니며 다른 계정으로 조용히 대체하지 않습니다.

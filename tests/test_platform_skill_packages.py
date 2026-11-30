@@ -133,9 +133,11 @@ class PackageUnitTests(unittest.TestCase):
     def test_first_read_is_actionable_and_resolves_packaged_resources(self):
         original = ('---\nname: original\n---\nDo the task once.\n'
                     '[guide](references/start.md#steps) [shared](../shared/topic.md) '
-                    '[here](#top) [web](https://example.org/guide)\n'
+                    '[here](#top) [web](https://example.org/guide) [result](경로)\n'
                     'python "<스킬 폴더>/scripts/run.py"\n')
-        entry = export.wrapper('demo', {'desc': 'Demo', 'runtimeRequired': False}, original).decode()
+        resources = {'skills/demo/references/start.md', 'skills/shared/topic.md'}
+        entry = export.wrapper('demo', {'desc': 'Demo', 'runtimeRequired': False}, original, resources).decode()
+        self.assertIn('[result](경로)', entry)
         for literal in ('Do the task once.', '(source/skills/demo/references/start.md#steps)',
                         '(source/skills/shared/topic.md)', '(#top)', '(https://example.org/guide)',
                         '${CLAUDE_SKILL_DIR}/source/skills/demo/scripts/run.py'):

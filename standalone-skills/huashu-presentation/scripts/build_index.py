@@ -6,11 +6,12 @@ import hashlib
 import html
 import json
 import re
+from zipfile import ZIP_DEFLATED, ZipFile
 
 SKILL = Path(__file__).resolve().parents[1]
 
 
-def build(slides, output, width=1920, height=1080, title='발표자료'):
+def build(slides, output, width=1920, height=1080, title='발표자료', *, bundle=None, assets=()):
     output = Path(output).resolve()
     if output.exists():
         raise FileExistsError('기존 발표 화면을 덮어쓰지 않습니다. 새 출력 경로를 지정하세요.')
@@ -26,6 +27,18 @@ def build(slides, output, width=1920, height=1080, title='발표자료'):
         items.append({'file':source.relative_to(output.parent).as_posix(),'label':html.escape(source.stem)})
     if not items:
         raise ValueError('--slide로 최소 한 장을 지정하세요.')
+    if assets and not bundle:
+        raise ValueError('--asset은 공유용 --bundle을 지정할 때 사용하세요.')
+    files = {item['file'] for item in items}
+    if bundle:
+        bundle = Path(bundle).resolve()
+        if bundle.suffix.lower() != '.zip' or bundle.exists():
+            raise ValueError('--bundle은 새 .zip 파일로 지정하세요.')
+        for asset in assets:
+            path = Path(asset).resolve(strict=True)
+            if not path.is_file() or not path.is_relative_to(output.parent) or path == output:
+                raise ValueError('공유 자원은 발표 폴더 안의 파일을 지정하세요.')
+            files.add(path.relative_to(output.parent).as_posix())
     original=SKILL/'upstream/assets/deck_index.html'
     provenance=json.loads((SKILL/'upstream/provenance.json').read_text(encoding='utf-8'))
     expected=next(v['sha256'] for v in provenance['files'] if v['path']=='assets/deck_index.html')
@@ -48,10 +61,45 @@ def build(slides, output, width=1920, height=1080, title='발표자료'):
     source=source.replace('<div class="nav-zone right" id="navR"><div class="nav-hint">›</div></div>',
         '<button type="button" class="nav-zone right" id="navR" aria-label="다음 장">다음</button>')
     source=source.replace('<script>', '<script>\n// Korean presentation adapter: default to one visible slide.\nif (!/^#\\d+$/.test(location.hash)) history.replaceState(null, "", "#1");',1)
-    print_frames="deck.forEach(item => { const f = document.createElement('iframe'); f.src = item.file; printStack.appendChild(f); });"
-    source=source.replace("printStack.innerHTML = ''; "+print_frames,"",1)
-    source=source.replace("printStack.innerHTML = ''; printStack.style.display = 'none'","printStack.style.display = 'none'",1)
-    source=source.replace("window.addEventListener('beforeprint',",print_frames+"\n  window.addEventListener('beforeprint',",1)
+    source=source.replace("const card = document.createElement('div');", "const card = document.createElement('button'); card.type = 'button';")
+    source=source.replace("ifr.src = item.file;", "ifr.tabIndex = -1; ifr.setAttribute('aria-hidden','true'); ifr.loading = 'lazy'; ifr.src = item.file;")
+    source=source.replace('id="overviewBtn">전체 보기</button>', 'id="overviewBtn">전체 보기</button><button class="overview-btn print-btn" id="printDeck">전 장 인쇄</button>')
+    source=source.replace('<div class="print-stack"', '<p id="printNotice">발표 화면에서 ‘전 장 인쇄’를 선택하면 모든 장이 준비된 뒤 인쇄할 수 있습니다.</p><div class="print-stack"')
+    source=source.replace("if (e.key === 'p' || e.key === 'P') { window.print(); return; }",
+                          "if (e.key.toLowerCase() === 'p' && !e.altKey) { e.preventDefault(); printDeck(); return; }")
+    start=source.index("  window.addEventListener('beforeprint',")
+    end=source.index('\n})();',start)
+    source=source[:start]+"""  let printing = false;
+  async function printDeck() {
+    if (printing) return;
+    printing = true;
+    const button = document.getElementById('printDeck');
+    button.disabled = true;
+    button.textContent = '인쇄 준비 중';
+    try {
+      printStack.replaceChildren();
+      await Promise.all(deck.map(item => new Promise((resolve, reject) => {
+        const frame = document.createElement('iframe');
+        frame.onload = resolve;
+        frame.onerror = reject;
+        frame.src = item.file;
+        printStack.appendChild(frame);
+      })));
+      document.body.classList.add('print-ready');
+      window.print();
+    } catch {
+      button.textContent = '인쇄 자료 확인';
+    } finally {
+      printing = false;
+      button.disabled = false;
+      if (button.textContent === '인쇄 준비 중') button.textContent = '전 장 인쇄';
+    }
+  }
+  document.getElementById('printDeck').addEventListener('click', printDeck);
+  window.addEventListener('afterprint', () => {
+    document.body.classList.remove('print-ready');
+    printStack.replaceChildren();
+  });"""+source[end:]
     # These changes affect only the newly generated presentation shell, not the
     # archived upstream source or the content HTML / PPTX conversion engine.
     overrides=f'''<style>
@@ -60,13 +108,21 @@ body[data-mode="present"] #ov-grid,body[data-mode="present"] #ov-gallery{{displa
 .nav-zone{{top:auto;bottom:20px;width:68px;height:38px;border:0;border-radius:6px;background:#142b3a;color:white;font-family:inherit;font-size:16px}}
 .nav-zone.left{{left:calc(50% - 76px)}}.nav-zone.right{{right:calc(50% - 76px)}}
 .overview-btn{{opacity:1}}.counter{{opacity:1}}
-@media print{{@page{{size:{width}px {height}px;margin:0}}.print-stack iframe{{width:{width}px;height:{height}px;break-after:page}}}}
+#ov-grid .card,#ov-gallery .card{{padding:0;color:inherit;text-align:left;font:inherit}}
+.card:focus-visible{{outline:3px solid #3867b8;outline-offset:3px}}.print-btn{{left:116px}}#printNotice{{display:none}}
+@media print{{@page{{size:{width}px {height}px;margin:0}}#present-ui{{display:none!important}}body:not(.print-ready) #printNotice{{display:block}}
+body.print-ready #printStack{{display:block!important}}.print-stack iframe{{width:{width}px;height:{height}px;break-after:page}}}}
 </style>'''
     source=source.replace('</head>',overrides+'\n</head>',1)
     output.parent.mkdir(parents=True,exist_ok=True)
     with output.open('x',encoding='utf-8',newline='\n') as destination:
         destination.write(source)
-    return {'ok':True,'outputPath':str(output),'slideCount':len(items),'defaultView':'one-slide',
+    if bundle:
+        bundle.parent.mkdir(parents=True,exist_ok=True)
+        with ZipFile(bundle,'x',ZIP_DEFLATED) as archive:
+            for name in sorted(files | {output.name}):
+                archive.write(output.parent/name,name)
+    return {'ok':True,'outputPath':str(output),'bundlePath':str(bundle) if bundle else None,'slideCount':len(items),'defaultView':'one-slide',
         'upstreamSourceModified':False,'visualReview':'not_verified',
         'features':['previous/next buttons','left/right keys','page counter','separate overview','all-slide print']}
 
@@ -75,12 +131,14 @@ def main():
     parser=argparse.ArgumentParser(description='장별 HTML을 한 화면 한 장씩 넘기는 한국어 발표 화면으로 묶습니다.')
     parser.add_argument('--slide',action='append',required=True)
     parser.add_argument('--output',required=True)
+    parser.add_argument('--bundle',help='공유할 새 ZIP 파일')
+    parser.add_argument('--asset',action='append',default=[],help='공유 ZIP에 함께 넣을 로컬 이미지, 글꼴 또는 CSS 파일')
     parser.add_argument('--width',type=int,default=1920)
     parser.add_argument('--height',type=int,default=1080)
     parser.add_argument('--title',default='발표자료')
     args=parser.parse_args()
     try:
-        result=build(args.slide,args.output,args.width,args.height,args.title)
+        result=build(args.slide,args.output,args.width,args.height,args.title,bundle=args.bundle,assets=args.asset)
     except Exception as error:
         result={'ok':False,'error':str(error)}
     print(json.dumps(result,ensure_ascii=False))

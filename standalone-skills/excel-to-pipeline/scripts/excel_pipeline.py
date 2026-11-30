@@ -773,12 +773,24 @@ def publish(result, output, emit_project=True, sample_rows=5, context_chars=1200
         else:
             from compact_project import write_compact_project
             write_compact_project(result, output, sample_rows, context_chars, compiled)
+    overview = None
+    if emit_project:
+        summary = result["summary"]
+        count = summary["formula_count"]
+        computed = summary["formula_status"].get("computed", 0)
+        overview = f"프로젝트 생성 완료. 선택 범위 수식 {count:,}개 중 {computed:,}개 계산, {count-computed:,}개 계산 검토 필요."
+        if summary["review_flags"]:
+            overview += " 구조와 원본 대조에서 확인할 항목도 있습니다."
+        guide_path = output / "README.md"
+        heading, newline, body = guide_path.read_text(encoding="utf-8").partition("\n")
+        guide_path.write_text(heading + newline + "\n" + overview + "\n" + body, encoding="utf-8")
     if layout == "compact":
         with (output / "README.md").open("a", encoding="utf-8") as guide:
             guide.write("\n## 이번 결과의 확인 범위\n\n")
             guide.write(f"수식 상태: {result['summary']['formula_status']}\n\n")
             guide.write(f"검토 항목: {result['summary']['review_flags'] or '없음'}\n")
             guide.write("미지원·오류 계산은 완료로 처리하지 않았습니다. 상세 내용은 `_details`를 확인하세요.\n")
+    return overview
 
 
 def main(argv=None, customize=None, emit_project=True):
@@ -836,9 +848,10 @@ def main(argv=None, customize=None, emit_project=True):
             sys.stdout.write(serialize_model_context(build_model_context(result, sample_rows=args.sample_rows,
                                                                          max_chars=args.context_chars)))
             return 0
+        overview = None
         if not args.inspect:
-            publish(result, args.output, emit_project, args.sample_rows, args.context_chars,
-                    layout=args.layout, diagnostics=args.diagnostics)
+            overview = publish(result, args.output, emit_project, args.sample_rows, args.context_chars,
+                               layout=args.layout, diagnostics=args.diagnostics)
             result["summary"]["outputPath"] = str(Path(args.output).absolute())
             if copy_plan:
                 from xlsx_copy import write_copy
@@ -854,7 +867,8 @@ def main(argv=None, customize=None, emit_project=True):
                     guide.write("수식 결과 캐시는 복사하거나 재계산하지 않았습니다. 새 파일은 수동 계산 상태이며 Excel에서 검토 후 계산합니다.\n")
                     guide.write("오류 수식과 외부 참조는 자동 복구하지 않습니다. 매크로, 연결, 그림과 불필요한 빈 서식은 포함하지 않습니다.\n")
                     guide.write(f"보존 셀 {receipt['kept_cell_count']:,}개, 수식 {receipt['formula_count']:,}개. 확인 사항: {receipt['warnings'] or '없음'}.\n")
-        print(json.dumps(result["summary"], ensure_ascii=False, indent=2))
+        receipt = {"project_summary": overview, **result["summary"]} if overview else result["summary"]
+        print(json.dumps(receipt, ensure_ascii=False, indent=2))
         return 0
     except (InputError, OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as error:
         print(json.dumps({"status": "not_processed", "message": str(error)}, ensure_ascii=False), file=sys.stderr)

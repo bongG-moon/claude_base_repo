@@ -124,9 +124,12 @@ def md_header(text, fallback):
 
 
 class Collector:
-    def __init__(self, limits=None, include_sessions=True, include_intents=False, collect_knowledge=False):
+    def __init__(self, limits=None, include_sessions=True, include_intents=False, collect_knowledge=False,
+                 session_scope='account', since=None):
         self.limits = dict(LIMITS, **(limits or {}))
         self.include_sessions = include_sessions
+        self.session_scope = session_scope
+        self.since = since
         self.include_intents = include_intents
         self.roots, self.assets, self.sessions = [], {}, {}
         self.warnings, self.read_bytes, self.file_count, self.entries = Counter(), 0, 0, 0
@@ -281,6 +284,9 @@ class Collector:
     def read_session(self, path, origin):
         identity = os.path.normcase(str(path.absolute()))
         self.session_stats['files_found'] += 1
+        if self.since is not None and path.stat().st_mtime < self.since:
+            self.session_skips['before_modified_since'] += 1
+            return
         if identity in self.seen_session_files:
             self.session_skips['same_file_already_scanned'] += 1
             return
@@ -301,6 +307,7 @@ class Collector:
         session_ids = set()
         projects = {origin['root']} if origin['root'].startswith('project-') else set()
         unmatched_cwd = False
+        confirmed_cwd = False
         seen_counts = Counter()
         flags = {'meaningful': False, 'ambiguous': False, 'greeting': False, 'context': False}
         file_hash = hashlib.sha256()
@@ -376,12 +383,18 @@ class Collector:
                     cwd = row['payload'].get('cwd', cwd)
                 if cwd:
                     project = self.approved_project(cwd)
+                    if self.session_scope == 'project' and not project:
+                        self.session_skips['outside_or_mixed_project'] += 1
+                        return
+                    confirmed_cwd = bool(project)
                     if evidence and isinstance(cwd, str) and row.get('type') in ('session_meta', 'turn_context', 'user', 'assistant'):
                         evidence.set_directory(cwd, project)
                     if project:
                         projects.add(project)
                     else:
                         unmatched_cwd = True
+                if self.session_scope == 'project' and not confirmed_cwd:
+                    continue
                 if row.get('type') == 'session_meta':
                     meta = row.get('payload')
                     if isinstance(meta, dict) and isinstance(meta.get('id'), str):
@@ -529,6 +542,9 @@ class Collector:
                 trace.partial = True
                 if evidence:
                     evidence.boundary()
+        if self.session_scope == 'project' and (not confirmed_cwd or partial[0]):
+            self.session_skips['unconfirmed_project'] += 1
+            return
         if len(session_ids) > 1:
             self.warnings['한 파일의 복수 세션 ID · 혼합 기록 제외'] += 1
             self.session_skips['mixed_session_ids'] += 1
@@ -723,6 +739,7 @@ class Collector:
                 'topic_sessions': dict(Counter(t for s in sessions for t in s['topics']))},
             'coverage': {'limits': self.limits, 'bytes_read': self.read_bytes, 'candidate_files': self.file_count,
                 'entries_seen': self.entries, 'sessions_requested': self.include_sessions, 'intent_excerpts_requested': self.include_intents,
+                'session_scope': self.session_scope, 'modified_since': self.since,
                 'auto_session_discovery': self.auto_discovery, 'session_bytes_read': self.session_bytes,
                 'session_event_processing_budget_used': self.session_event_count, 'catalog_bytes_read': self.import_bytes,
                 'session_scan': dict(self.session_stats, files_kept=local_kept, files_filtered=local_skipped_files,
@@ -849,9 +866,36 @@ def knowledge_summary(analysis):
             'knowledge_coverage': analysis.get('coverage', {})}
 
 
+def focus(argv):
+    """Prepare just one local evidence record and a minimal editable draft."""
+    from work_knowledge import _read_workflows
+
+    parser = argparse.ArgumentParser(description='지정한 업무 한 건의 근거와 해석 초안을 새 로컬 폴더에 저장합니다.')
+    parser.add_argument('--evidence', required=True)
+    parser.add_argument('--id', required=True)
+    parser.add_argument('--output', required=True)
+    args = parser.parse_args(argv)
+    try:
+        envelope = json.loads(read_bounded(args.evidence, 16 * 1024 * 1024))
+        matches = [w for w in _read_workflows(envelope['evidence']) if w['id'] == args.id]
+        if len(matches) != 1:
+            parser.error('knowledge_candidates에서 확인한 업무 ID 하나를 지정하세요.')
+        output = new_destination(args.output)
+        output.mkdir(parents=True)
+        draft = {'version': 1, 'workflows': [{'id': args.id, 'facts': {}}]}
+        for name, obj in [('evidence.json', matches[0]), ('draft.json', draft)]:
+            with (output / name).open('x', encoding='utf-8') as file:
+                json.dump(obj, file, ensure_ascii=False, indent=2)
+    except (OSError, KeyError, TypeError, ValueError, RecursionError) as exc:
+        parser.error(f'업무 근거와 새 출력 경로를 확인하세요 ({type(exc).__name__}).')
+    print(json.dumps({'status': 'created', 'id': args.id, 'source_count': len(matches[0]['sources']),
+                      'evidence': str(output / 'evidence.json'), 'draft': str(output / 'draft.json')}, ensure_ascii=False))
+    return 0
+
+
 def refine(argv):
     """Render evidence-backed interpretations from the original local collection."""
-    from work_knowledge import analyze
+    from work_knowledge import analyze, DraftError
 
     parser = argparse.ArgumentParser(description='같은 실행에서 수집한 업무 근거에 해석 후보를 추가합니다.')
     parser.add_argument('--baseline', required=True, help='첫 실행의 catalog.json')
@@ -870,6 +914,8 @@ def refine(argv):
             raise ValueError('지원하는 catalog 형식이 아닙니다.')
         draft = json.loads(read_bounded(args.draft, 512 * 1024))
         analysis = analyze(envelope['evidence'], draft)
+    except DraftError as exc:
+        parser.error(f'지식 초안의 {exc} 위치에서 같은 업무의 근거 ID와 필드 형식을 확인하세요.')
     except (OSError, KeyError, TypeError, ValueError, RecursionError) as exc:
         parser.error(f'지식 해석을 반영하지 못했습니다 ({type(exc).__name__}). 동일 실행의 파일과 근거 ID를 확인하세요.')
     write_products(output, catalog_bytes, dict(result, knowledge_analysis=analysis))
@@ -883,6 +929,8 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == 'refine':
         return refine(argv[1:])
+    if argv and argv[0] == 'focus':
+        return focus(argv[1:])
     parser = argparse.ArgumentParser(description='업무 자산과 현재 사용자 세션 저장소를 로컬 집계합니다. 대화 원문은 기본 내보내지 않습니다.')
     parser.add_argument('--root', action='append', default=[])
     parser.add_argument('--profile-root', action='append', default=[])
@@ -893,6 +941,9 @@ def main(argv=None):
     selection.add_argument('--no-sessions', dest='include_sessions', action='store_false', help='세션 읽기와 자동 발견 모두 생략')
     parser.set_defaults(include_sessions=True)
     parser.add_argument('--no-auto-sessions', action='store_true', help='지정한 폴더만 사용; 알려진 프로필도 자동 발견하지 않음')
+    parser.add_argument('--session-scope', choices=('account', 'project'), default='account',
+                        help='project는 --root 아래 cwd가 확인된 단일 프로젝트의 세션만 포함')
+    parser.add_argument('--modified-since', type=datetime.fromisoformat, help='지정 날짜 이후 수정된 세션 파일만 열기 (로컬 날짜 YYYY-MM-DD)')
     for option, key in (('files', 'session_files'), ('bytes', 'session_bytes'), ('line-bytes', 'line_bytes'),
                         ('events', 'session_events'), ('entries', 'session_entries')):
         parser.add_argument('--max-session-' + option, type=int, default=LIMITS[key], dest=key)
@@ -902,6 +953,8 @@ def main(argv=None):
     parser.add_argument('--evidence-out', help='해석용 로컬 근거 파일. 결과 폴더 밖에 새 파일로 저장')
     parser.add_argument('--output', help='새 결과 폴더. 생략하면 work-context-catalog/outputs 아래에 생성')
     args = parser.parse_args(argv)
+    if args.session_scope == 'project' and (len(args.root) != 1 or args.catalog):
+        parser.error('프로젝트 세션 범위에는 업무 폴더 하나를 --root로 지정하세요. 기존 catalog 합산은 별도 실행입니다.')
     local_collection = bool(args.root or args.profile_root or args.state_root) or not args.catalog
     automatic = local_collection and args.include_sessions and not args.no_auto_sessions and not args.profile_root
     if not any((args.root, args.profile_root, args.state_root, args.catalog)) and not automatic:
@@ -923,10 +976,11 @@ def main(argv=None):
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     collector = Collector({key: getattr(args, key) for key in keys}, include_sessions=args.include_sessions,
-                          include_intents=args.include_intents, collect_knowledge=collect_knowledge)
+                          include_intents=args.include_intents, collect_knowledge=collect_knowledge,
+                          session_scope=args.session_scope, since=args.modified_since.timestamp() if args.modified_since else None)
     for scope, roots in (('project', args.root), ('profile', args.profile_root), ('state', args.state_root)):
         for root in roots:
-            collector.add_root(root, scope)
+            collector.add_root(root, scope, sessions_only=(args.session_scope == 'project' and scope == 'profile'))
     if automatic:
         discover_session_roots(collector)
     for path in args.catalog:
@@ -958,6 +1012,7 @@ def main(argv=None):
             'steps': [s['target'] + ' · ' + s['operation'] for s in w['steps'][:6]]}
             for w in result['work_analysis']['workflows'][:5]],
         'excluded_work_candidates': result['work_analysis']['excluded_candidates'],
+        'session_scope': args.session_scope, 'session_skip_reasons': result['coverage']['session_skip_reasons'],
         'session_scan': result['coverage']['session_scan'],
         'session_filter_reasons': result['coverage']['session_filter_reasons'],
         'asset_examples': [{'title': a['title'], 'description': a['description'][:120], 'kind': a['kind']}

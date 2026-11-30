@@ -24,10 +24,9 @@ def output_path(path, *, intermediate=False):
 
 def prepare_output(path, artifacts, *, intermediate=False):
     target = output_path(path, intermediate=intermediate)
-    if target != path:
-        # Validate the local destination before creating the default folders.
-        target = artifacts.safe_path(target)
-        artifacts._reject_reparse(target)
+    target = artifacts.safe_path(target)
+    artifacts._reject_reparse(target)
+    if target.suffix.lower() == '.html':
         target.parent.mkdir(parents=True, exist_ok=True)
     return target
 

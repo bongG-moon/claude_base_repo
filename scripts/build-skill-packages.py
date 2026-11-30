@@ -177,7 +177,7 @@ def standard_files(standard):
     return files
 
 
-def wrapper(slug, info, original):
+def wrapper(slug, info, original, resources=()):
     # Keep invocation controls from source; do not broaden automatic invocation.
     match = re.match(r'^---\s*\n(.*?)\n---', original, re.S)
     if not match:
@@ -208,7 +208,11 @@ description: {json.dumps(info['desc'], ensure_ascii=False)}
         target = found[1]
         if target.startswith(('#', '/', '$')) or re.match(r'^[a-zA-Z][\w+.-]*:', target):
             return found[0]
-        return '](' + posixpath.normpath(posixpath.join(resource_dir, target)) + ')'
+        path, separator, fragment = target.partition('#')
+        relative = posixpath.normpath(posixpath.join('skills', slug, path))
+        if relative not in resources:
+            return found[0]
+        return '](source/' + relative + separator + fragment + ')'
 
     body = re.sub(r'\]\(([^()\s]+)\)', resource_link, body)
     body = body.replace('${CLAUDE_SKILL_DIR}', base)
@@ -328,7 +332,7 @@ def build(root, standard, stage, metadata_path):
         entry = f'source/skills/{slug}/SKILL.md'
         original = selected[f'skills/{slug}/SKILL.md'][1].decode('utf-8-sig')
         install_name = slug
-        files = {'SKILL.md': wrapper(slug, info, original),
+        files = {'SKILL.md': wrapper(slug, info, original, selected),
                  'INSTALL.md': make_guide(slug, info, install_name, version).encode('utf-8'),
                  'install_skill.py': package_source_bytes(SUPPORT / 'install_skill.py'),
                  'install_scope.py': standards['scripts/install_scope.py']}

@@ -8,6 +8,8 @@ MD 자산은 명시한 `--root`, `--profile-root`, `--state-root` 안에서 탐�
 
 세션 확인은 기본 켜짐이다. 현재 사용자의 `CLAUDE_CONFIG_DIR`가 있으면 그 설정 위치의 `projects`, 없으면 `~/.claude/projects`를 확인한다. `CODEX_HOME`이 있으면 그 위치의 `sessions`·`archived_sessions`, 없으면 `~/.codex` 아래의 해당 위치를 확인한다. 이 두 환경변수는 저장 위치 선택에만 사용하며 설정 파일의 환경변수·인증값을 수집하지 않는다. 모든 PC 경로를 찾는 기능이 아니다.
 
+- `--session-scope project`는 지정한 단일 업무 폴더의 cwd를 확인한 뒤 기록을 집계한다. 다른 cwd가 섞이거나 남은 범위를 확인할 수 없는 파일은 제외한다. 처음 cwd가 확인되기 전의 행도 사용하지 않는다. 보고서와 실행 결과에 범위와 제외 건수가 나온다.
+- 계정 전체는 기본값 `--session-scope account`로 집계한다. `--modified-since YYYY-MM-DD`는 세션 파일의 로컬 수정일 기준이며 해당 파일 안의 대화 날짜 필터와 구별한다. 파일 및 바이트 예산은 두 범위에 모두 적용된다.
 - `--profile-root`를 하나라도 지정하면 다른 기본 프로필의 자동 발견을 생략한다.
 - `--no-auto-sessions`는 자동 발견만 끄고 명시한 경로의 세션은 확인한다.
 - `--no-sessions`는 세션 읽기·자동 발견·가져온 목록의 세션 포함을 모두 끈다.

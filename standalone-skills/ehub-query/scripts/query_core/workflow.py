@@ -64,9 +64,11 @@ def _summary(store, record):
               'dataRowsReturned': 0, 'message': record.get('message', '')}
     if record.get('pending'):
         pending = record['pending']
-        output.update({key: pending[key] for key in ('planId', 'limits', 'requiresLargeApproval', 'conditionsTruncated') if key in pending})
+        output['review'] = core.approval_review(pending)
+        output.update({key: pending[key] for key in
+                       ('planId', 'limits', 'requiresLargeApproval', 'conditionsTruncated', 'conditionReviewFile')
+                       if key in pending})
         output['pendingStage'] = pending['stage']
-        output['conditionReviewFile'] = str(_path(store, record['workflowId']))
     if record.get('keyCountAtLeast') is not None:
         output['keyCountAtLeast'] = record['keyCountAtLeast']
     if record.get('failedStage'):
@@ -136,8 +138,18 @@ def _wait(store, record, stage, proposal):
     plan_id = proposal.get('planId')
     if not isinstance(plan_id, str) or not ID.fullmatch(plan_id):
         raise ValueError('조회 준비 번호를 확인하지 못했습니다.')
-    pending = {'stage': stage, 'planId': plan_id}
-    pending.update({key: proposal[key] for key in ('limits', 'requiresLargeApproval', 'conditionsTruncated') if key in proposal})
+    pending = dict(core.approval_review(proposal), stage=stage)
+    # B's derived keys are source rows, not user-supplied conditions. Keep them
+    # in a local condition file rather than returning business data in chat.
+    if stage == 'target':
+        key = record['spec']['target']['toParameter']
+        if not pending.get('conditionReviewFile'):
+            path = safe_path(store.root / 'plans' / plan_id / 'conditions.json')
+            atomic_json(path, pending['conditions'])
+            pending['conditionReviewFile'] = str(path)
+        if key in pending['conditions']:
+            pending['conditions'] = dict(pending['conditions'], **{key: {'itemCount': record['keyCount']}})
+        pending['conditionsTruncated'] = True
     record.update(state='approval_required', pending=pending,
                   message='해당 단계의 조건과 한도를 확인한 뒤 같은 준비 번호로 실행하고 이 업무 흐름을 이어가세요.')
     context = {'workflowId': record['workflowId'], 'workflowFile': str(_path(store, record['workflowId'])), 'stage': stage}

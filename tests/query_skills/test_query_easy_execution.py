@@ -38,6 +38,33 @@ class EasyQueryTests(unittest.TestCase):
             code=cli.main('demo',['--state-root',str(self.store.root),*map(str,args)])
         return code,json.loads(output.getvalue())
 
+    def test_registration_sample_does_not_count_or_approve_the_full_query(self):
+        self.spec.update(sql='SELECT id FROM large_records WHERE id<=:n', parameters={'n': {'type': 'int'}})
+        self.spec_file.write_text(json.dumps(self.spec), encoding='utf8')
+        with patch('query_core.adapters.DemoBackend.inspect', side_effect=AssertionError('unexpected COUNT')):
+            code, saved = self.call('queries', 'register', '--spec', self.spec_file, '--param', 'n=100')
+        self.assertEqual((code, saved['validationStatus']), (0, 'success_with_rows'))
+        sample = saved['testResult']
+        self.assertEqual((sample['savedRows'], sample['reason'], sample['complete']), (10, 'row_limit', False))
+        with self.store.connect() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM query_size_evidence').fetchone()[0], 0)
+        _, full = self.call('execute', '--id', saved['id'], '--param', 'n=100')
+        self.assertEqual((full['complete'], full['savedRows']), (True, 100))
+
+    def test_registration_sample_retains_join_risk_and_resumable_review(self):
+        self.spec.update(sql='SELECT a.id FROM large_records a CROSS JOIN large_records b WHERE a.id<=:n AND b.id=1',
+                         parameters={'n': {'type': 'int'}})
+        self.spec_file.write_text(json.dumps(self.spec), encoding='utf8')
+        _, pending = self.call('queries', 'register', '--spec', self.spec_file, '--param', 'n=20', '--parameters-reviewed')
+        review = pending['review']
+        self.assertIn('결합 조건이 없는 조인이 있습니다.', review['risks'])
+        self.assertEqual(review['conditions'], {'n': 20})
+        self.assertFalse(pending['executed'])
+        _, sample = self.call(*review['confirmedRunArgs'])
+        self.assertEqual((sample['savedRows'], sample['reason']), (10, 'row_limit'))
+        _, full = self.call('execute', '--id', pending['id'], '--param', 'n=20')
+        self.assertTrue(full['requiresLargeApproval'])
+
     def test_literal_candidate_defers_registration_and_db_access(self):
         before=self.store.queries('demo')
         with patch('query_core.adapters.open_backend') as connect:

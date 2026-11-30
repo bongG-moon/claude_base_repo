@@ -1040,8 +1040,6 @@ def render_report(report):
     markdown = base64.b64encode(render_markdown(report).encode('utf-8')).decode()
     definitions_index = definition_index(assets)
     flows = ''.join(_flow_html(flow, assets, definitions_index, _agent_label(report)) for flow in analysis.get('workflows', []))
-    if not flows:
-        flows = '<div class="empty-state">업무와 연결된 자산 저장 응답을 찾지 못해 상세 흐름으로 묶을 근거가 부족합니다. 저장된 자산이 없다는 뜻은 아닙니다. 아래 정의 목록과 수집 범위를 확인하세요.</div>'
     excluded = ''.join('<li>' + esc(EXCLUDED.get(reason, reason)) + '<b>' + str(count) + '</b><details><summary>관련 세션 확인</summary><p>' + ', '.join(_source_link(s) for s in analysis.get('excluded_sources', {}).get(reason, [])) + '</p></details></li>' for reason, count in analysis.get('excluded_candidates', {}).items())
     pending = [f for f in analysis.get('deferred_work', []) if f.get('selection_reason') != 'no_save_evidence']
     ordinary_count = len(analysis.get('deferred_work', [])) - len(pending)
@@ -1054,6 +1052,7 @@ def render_report(report):
     warnings = ''.join('<li>' + esc(k) + ' · ' + str(v) + '건</li>' for k, v in coverage.get('warnings', {}).items()) or '<li>명시한 한도 안에서 별도 읽기 경고 없음</li>'
     scan = coverage.get('session_scan', {})
     scan_text = '세션 파일 발견 ' + str(scan.get('files_found', 0)) + ' · 읽기 ' + str(scan.get('files_scanned', 0)) + ' · 포함 ' + str(scan.get('files_kept', 0)) + ' · 부분 읽기 ' + str(scan.get('partial_files', 0))
+    scope_text = '지정한 업무 폴더 안의 작업 위치가 확인된 세션' if coverage.get('session_scope') == 'project' else '지정하거나 자동 발견한 저장소의 세션'
     filters = ' / '.join(_text(k) + ': ' + str(v) for kind in ('session_filter_reasons', 'session_skip_reasons') for k, v in coverage.get(kind, {}).items()) or '별도 제외 없음'
     activity = analysis.get('asset_activity', {})
     if knowledge is None:
@@ -1073,27 +1072,28 @@ def render_report(report):
                        '<a class="quick-link" href="#knowledge">정리한 내용과 근거 보기</a><p>절차와 예외, 필요한 데이터와 최종 산출물을 읽고 연결된 기록을 확인합니다.</p></li>')
         knowledge_nav = '<a href="#knowledge">업무 지식 후보와 근거</a>'
         knowledge_count = '<li><strong>업무 지식 후보 ' + str(len(knowledge.get('workflows', []))) + '개</strong></li>'
-        knowledge_section = _knowledge_html(knowledge, sessions)
+        knowledge_section = _knowledge_html(knowledge, sessions) if knowledge.get('workflows') else ''
         deferred_intro = '개는 자산 중심 FLOW에서 제외했습니다. 추가 근거가 있는 업무는 업무 지식 후보에 표시합니다.'
         footer = '원본 기록을 근거로 만든 검토 자료 / 재집계 자료 catalog.json'
     page = ['<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; base-uri \'none\'; form-action \'none\'"><title>업무·도메인 자산</title><style>', font_css, CSS, '</style></head><body><main>']
     page += ['<header class="hero"><div class="hero-brand"><span class="brand-mark" aria-hidden="true">W</span><span class="eyebrow">WORK CONTEXT · 업무 자산</span></div><h1>남겨 둔 업무 방식에서 재사용할 흐름 찾기</h1><p class="lead">', hero_lead, '</p></header>',
-        '<section class="quick-start" id="report-start" aria-labelledby="report-start-title"><div class="quick-heading"><h2 id="report-start-title">', guide_title, '</h2><p>', guide_order, '</p></div><ol class="quick-steps">',
+        '<section class="quick-start" id="report-start" aria-label="집계 결과"><ul class="overview-counts" aria-label="이번 보고서에서 확인한 범위">', knowledge_count, '<li><strong>전체 세션 ', str(len(sessions)), '개</strong></li><li><strong>상세 FLOW ', str(len(analysis.get('workflows', []))), '개</strong></li><li><strong>자산 정의 ', str(counts.get('defined_assets', 0)), '개</strong></li></ul><a id="download-markdown" class="download" href="data:text/markdown;charset=utf-8;base64,', markdown, '" download="업무자산.md">업무 자산 Markdown 받기</a><details><summary>보고서 읽는 방법</summary><div class="quick-heading"><h2>', guide_title, '</h2><p>', guide_order, '</p></div><ol class="quick-steps">',
         guide_first,
         '<li><h3><span class="step-number" aria-hidden="true">2</span>자산 중심 업무 FLOW</h3><a class="quick-link" href="#workflows">상세 흐름 보기</a><p>스킬·기억·지식 생성·수정 호출의 응답이 관찰된 업무를 골랐습니다. 하려던 일과 실제 도구 동작도 함께 봅니다.</p><small>스킬 불러오기만으로 선정하지 않습니다.</small></li>',
-        '<li><h3><span class="step-number" aria-hidden="true">3</span>팀의 업무 지식으로 정리</h3><a id="download-markdown" class="download" href="data:text/markdown;charset=utf-8;base64,', markdown, '" download="업무자산.md">업무 자산 Markdown 받기 <span aria-hidden="true">↓</span></a><p>문서에 기준과 예외를 보완해 다른 사람과 재사용하세요.</p></li></ol>',
-        '<ul class="overview-counts" aria-label="이번 보고서에서 확인한 범위">', knowledge_count, '<li><strong>전체 세션 ', str(len(sessions)), '개</strong> · 큰 분류</li><li><strong>상세 FLOW ', str(len(analysis.get('workflows', []))), '개</strong> · 자산 저장 응답 근거</li><li><strong>자산 정의 ', str(counts.get('defined_assets', 0)), '개</strong> · 파일 발견</li></ul></section>',
-        '<details class="guide-nav" open><summary>필요한 내용 바로 찾기</summary><nav aria-label="보고서 목차">', knowledge_nav, '<a href="#sessions">전체 세션의 큰 분류</a><a href="#workflows">자산 중심 업무 FLOW</a><a href="#domain-assets">발견한 스킬·지식·기억</a><a href="#deferred">저장·연결 미확인</a><a href="#coverage">수집 범위</a></nav></details>',
+        '<li><h3><span class="step-number" aria-hidden="true">3</span>팀의 업무 지식으로 정리</h3><p>다운로드한 문서에서 기준과 예외를 보완하세요.</p></li></ol></details></section>',
+        '<details class="guide-nav"><summary>필요한 내용 바로 찾기</summary><nav aria-label="보고서 목차">', knowledge_nav, '<a href="#sessions">전체 세션의 큰 분류</a><a href="#workflows">자산 중심 업무 FLOW</a><a href="#domain-assets">발견한 스킬·지식·기억</a><a href="#deferred">저장·연결 미확인</a><a href="#coverage">수집 범위</a></nav></details>',
         knowledge_section,
         '<section class="report-section card" id="sessions"><h2>전체 세션의 큰 업무 유형</h2><p class="section-lead">상세 FLOW 선정 여부와 관계없이 포함한 모든 세션을 분류합니다. 한 세션에 여러 유형이 있으면 중복 집계하며, 세션 수는 업무량이나 성과가 아닙니다.</p>',
         _table('전체 세션 업무 유형 표', ['업무 유형 후보', '전체 세션', '상세 FLOW 연결', '유형만 분류'], topic_rows or '<tr><td colspan="4">분류할 세션이 없습니다.</td></tr>'),
         '<details><summary>세션별 분류·출처 확인</summary>', _table('세션 관찰 표', ['세션 근거', '업무 유형 후보', '정리 범위', '출처'], session_rows or '<tr><td colspan="4">포함할 세션 근거가 없습니다.</td></tr>'), '</details></section>',
-        '<section class="report-section card" id="workflows"><h2>자산 중심 업무 FLOW</h2><p class="section-lead">스킬·기억·지식 저장 응답을 해당 업무 요청과 연결했습니다. 같은 세션의 무관한 작업은 합치지 않으며, 저장 호출의 응답이 현재 자산의 존재나 정확성을 보증하지는 않습니다.</p>', flows, '</section>',
+        ('<p id="knowledge" class="muted">연결한 업무 지식 후보가 없습니다.</p>' if knowledge is not None and not knowledge_section and flows else ''),
+        ('<section class="report-section card" id="workflows"><h2>자산 중심 업무 FLOW</h2><p class="section-lead">스킬·기억·지식 저장 응답을 해당 업무 요청과 연결했습니다. 같은 세션의 무관한 작업은 합치지 않으며, 저장 호출의 응답이 현재 자산의 존재나 정확성을 보증하지는 않습니다.</p>' + flows + '</section>' if flows else
+         '<p id="workflows" class="empty-state">' + ('<span id="knowledge">연결한 업무 지식 후보가 없습니다. </span>' if knowledge is not None and not knowledge_section else '') + '상세 흐름으로 묶을 근거가 부족합니다.</p>'),
         '<section class="report-section card" id="domain-assets"><h2>발견한 스킬·지식·기억</h2><p>지정 범위에 현재 남아 있는 정의입니다. 생성한 세션을 확인하지 못해도 목록에 남깁니다. 정의가 있다는 이유로 사용 절차나 실행 FLOW를 추측하지 않습니다.</p><p class="table-hint">표 안에서 가로·세로로 스크롤할 수 있습니다. 키보드로는 표를 선택한 뒤 방향키를 사용하세요.</p>',
         _table('스킬 지식 기억 출처 표', ['자산', '종류', '분류 후보', '출처'], rows or '<tr><td colspan="4">지정 범위에서 자산을 찾지 못했습니다.</td></tr>'), '</section>',
         '<section class="report-section card" id="deferred"><h2>저장·연결을 확인하지 못한 기록</h2><p>자산 저장 근거가 없는 업무 묶음 ', str(ordinary_count), deferred_intro, '</p>',
         _table('보류한 업무 표', ['업무 대상', '보류 이유', '관찰 묶음', '출처'], deferred) if deferred else '<p class="muted">별도의 저장 실패·응답 미확인 묶음은 없습니다.</p>',
         '<p class="muted">자산 생성·수정 호출 ', str(activity.get('observed_changes', 0)), '개 중 업무 연결 미확인 ', str(activity.get('unlinked_changes', 0)), '개. 근거가 부족한 기록으로 상세 절차를 채우지 않습니다.</p><details><summary>일상 대화·단계 근거 부족 후보</summary><ul class="excluded-list">', excluded or '<li>별도 제외 후보 없음</li>', '</ul></details></section>',
-        '<section class="report-section card" id="coverage"><h2>수집 범위와 누락</h2><div class="roots">', roots, '</div><p>', esc(scan_text), '</p><p class="muted">', esc(filters), '</p><ul>', warnings, '</ul><div class="note">지정 폴더와 확인된 현재 사용자 세션 저장소만 관찰했습니다. 옛 기록의 저장 근거가 없으면 상세 FLOW에서 제외되지만 전체 유형 분류에는 남습니다. 공유 전 업무 이름·파일 이름·정의 설명을 검토하세요.</div></section>',
+        '<section class="report-section card" id="coverage"><h2>수집 범위와 누락</h2><p>', scope_text, '</p><div class="roots">', roots, '</div><p>', esc(scan_text), '</p><p class="muted">', esc(filters), '</p><ul>', warnings, '</ul><div class="note">지정 폴더와 확인된 현재 사용자 세션 저장소만 관찰했습니다. 옛 기록의 저장 근거가 없으면 상세 FLOW에서 제외되지만 전체 유형 분류에는 남습니다. 공유 전 업무 이름·파일 이름·정의 설명을 검토하세요.</div></section>',
         '<footer>', footer, '<br>기록의 정의·저장 응답·실제 성공은 서로 다릅니다. 실행 가능한 스킬이나 공식 규정으로 자동 등록하지 않습니다.', font_license, '</footer></main></body></html>']
     return ''.join(page)

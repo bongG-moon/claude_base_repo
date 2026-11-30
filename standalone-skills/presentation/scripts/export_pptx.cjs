@@ -55,13 +55,17 @@ function argumentsFor(argv) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') { options.help = true; continue; }
     if (arg === '--audit-only') { options.auditOnly = true; continue; }
-    if (['--input', '--output', '--browser', '--node-modules', '--timeout', '--screenshots'].includes(arg)) {
+    if (['--input', '--output', '--browser', '--node-modules', '--timeout', '--screenshots', '--slides'].includes(arg)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) fail('invalid_arguments', `${arg} 값이 필요합니다.`);
       options[arg.slice(2)] = argv[++i];
     } else if (!arg.startsWith('-') && !options.input) options.input = arg;
     else fail('invalid_arguments', `알 수 없는 인자: ${arg}`);
   }
   options.timeout = Number(options.timeout);
+  if (options.slides) {
+    if (!options.auditOnly || !/^[1-9]\d*(?:,[1-9]\d*)*$/.test(options.slides)) fail('invalid_arguments', '--slides는 --audit-only에서 1,3처럼 장 번호를 지정하세요.');
+    options.slides = [...new Set(options.slides.split(',').map(Number))];
+  }
   if (!Number.isFinite(options.timeout) || options.timeout < 1000 || options.timeout > 600000) fail('invalid_arguments', '--timeout은 1000~600000밀리초여야 합니다.');
   if (!options.help && !options.input) fail('invalid_arguments', '--input으로 저장된 독립 HTML 발표본을 지정하세요.');
   return options;
@@ -229,9 +233,11 @@ async function run(options) {
     if (result.slideSizes.some(size => Math.abs(size.width - dimensions.width) > 1 || Math.abs(size.height - dimensions.height) > 1)) fail('inconsistent_slide_dimensions', '모든 슬라이드의 실제 크기가 같아야 하며 선언한 크기와 일치해야 합니다. 원본 크기를 강제로 바꾸지 않습니다.', { dimensions, slides: result.slideSizes });
     if (result.blockedRequests.length || result.pageErrors.length) fail('static_render_failed', '정적 HTML에 차단된 요청 또는 렌더 오류가 있습니다.', { blockedRequests: result.blockedRequests, pageErrors: result.pageErrors });
     // Measure the original static layout once. Do not alter author text, fonts, widths or heights.
-    const measured = await page.evaluate(({ auditOnly }) => {
+    if (options.slides?.some(number => number > result.slideCount)) fail('invalid_arguments', '검사할 장 번호가 총 장 수를 넘습니다.');
+    const measured = await page.evaluate(({ auditOnly, selected }) => {
       const normalize = text => text.replace(/\s+/g, ' ').trim();
-      return Array.from(document.querySelectorAll('main#deck > section.slide')).map((slide, index) => {
+      return Array.from(document.querySelectorAll('main#deck > section.slide')).flatMap((slide, index) => {
+        if (selected && !selected.includes(index + 1)) return [];
         const bounds = slide.getBoundingClientRect(), candidates = [], overflow = [], htmlTexts = [], unhandledMultiline = [];
         for (const element of slide.querySelectorAll('*')) {
           if (!(element instanceof HTMLElement) || element.closest('svg,aside.notes,.speaker-notes') || (element.closest('[data-notes]') && element.closest('[data-notes]') !== slide)) continue;
@@ -347,16 +353,17 @@ async function run(options) {
         });
         return { slide: index + 1, candidates, tables, unhandledMultiline, overflow, svgIntersections, textIntersections, scrollOverflow: slide.scrollWidth > slide.clientWidth + 2 || slide.scrollHeight > slide.clientHeight + 2 };
       });
-    }, {auditOnly: !!options.auditOnly});
+    }, {auditOnly: !!options.auditOnly, selected: options.slides});
     result.layoutWarnings = measured.filter(m => m.overflow.length || m.scrollOverflow || m.svgIntersections.length || m.textIntersections.length).map(m => ({ slide: m.slide, code: (m.overflow.length || m.scrollOverflow) ? 'source_layout_overflow' : 'source_layout_collision', scrollOverflow: m.scrollOverflow, examples: m.overflow, svgIntersections: m.svgIntersections, textIntersections: m.textIntersections, action: 'Possible issues; visually inspect. Original content and layout were not changed.' }));
     if (options.auditOnly) {
+      result.auditedSlides = measured.map(m => m.slide);
       result.screenshots = [];
       if (screenshots) {
         fs.mkdirSync(screenshots, { recursive: false });
         const slides = page.locator('main#deck > section.slide');
-        for (let i = 0; i < result.slideCount; i++) {
-          const file = path.join(screenshots, `slide-${String(i + 1).padStart(2, '0')}.png`);
-          await slides.nth(i).screenshot({path: file, animations:'disabled'});
+        for (const number of result.auditedSlides) {
+          const file = path.join(screenshots, `slide-${String(number).padStart(2, '0')}.png`);
+          await slides.nth(number - 1).screenshot({path: file, animations:'disabled'});
           result.screenshots.push(file);
         }
       }

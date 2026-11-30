@@ -17,9 +17,10 @@ Windows에 설치된 Excel, 승인된 Python 3.10 이상, `requirements-excel.tx
 필요하다. 이미 설치돼 있으면 준비 명령은 생략한다. 하네스·MCP·Claude 설정은 바꾸지 않는다.
 
 ```text
-python -m pip install -r "<스킬 폴더>/requirements-excel.txt"
 python -X utf8 "<스킬 폴더>/scripts/excel_pipeline.py" "<입력.xlsx>" --output "<새 결과 폴더>"
 ```
+
+Excel 읽기 의존성 누락이 확인된 경우에만 승인된 환경에서 `python -m pip install -r "<스킬 폴더>/requirements-excel.txt"`로 준비한다.
 
 일반 파일로 Excel 경로만 시험하려면 `--reader xlwings`를 추가한다. 기본 대기는 90초,
 `--excel-timeout`은 10~300초다. 보안·로그인·암호 창 때문에 끝나지 않으면 제한 시간 뒤

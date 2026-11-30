@@ -103,6 +103,35 @@ class PortableBusinessTests(unittest.TestCase):
         self.assertEqual((files / "보고서.txt").read_text(encoding="utf-8"), "원본")
         self.assertEqual((files / "실행.exe").read_bytes(), b"keep")
 
+    def test_invalid_later_move_fails_before_any_file_moves(self):
+        skill = self.copy_skill("file-organizer")
+        script = skill / "scripts/organize.py"
+        folder = self.work / "inputs"
+        folder.mkdir()
+        for i in range(9):
+            (folder / f"{i}.txt").write_text("a")
+        plan = self.work / "new" / "nested" / "plan.json"
+        response = self.run_script(script, "plan", "--folder", folder, "--output", plan)
+        self.assertEqual((response["movesCount"], len(response["moves"])), (9, 5))
+        self.assertNotIn("sha256", response["moves"][0])
+        data = json.loads(plan.read_text(encoding="utf-8"))
+        del data["moves"][-1]["size"]
+        plan.write_text(json.dumps(data), encoding="utf-8")
+        failed = self.run_script(script, "apply", "--plan", plan, ok=False)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(len(list(folder.glob("*.txt"))), 9)
+        self.assertFalse((folder / "문서").exists())
+
+    def test_profile_diagnostic_does_not_print_target_data(self):
+        script = self.copy_skill("fast-anything") / "scripts/profile_python.py"
+        target = self.work / "example.py"
+        target.write_text("raise ValueError('private-fixture')", encoding="utf-8")
+        plain = self.run_script(script, target, ok=False)
+        detail = self.run_script(script, "--diagnostics", target, ok=False)
+        self.assertNotIn("diagnostic", plain)
+        self.assertEqual(detail["diagnostic"], {"error_type": "ValueError", "target_line": 1})
+        self.assertNotIn("private-fixture", str(detail))
+
     def test_organize_changed_file_does_not_move(self):
         skill = self.copy_skill("file-organizer"); mod = module(skill / "scripts/organize.py")
         folder = self.work / "files"; folder.mkdir(); source = folder / "a.txt"; source.write_text("before")

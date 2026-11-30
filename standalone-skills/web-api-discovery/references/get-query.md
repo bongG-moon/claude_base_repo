@@ -1,6 +1,6 @@
 # GET JSON 페이지 조회
 
-브라우저에서 확인한 **단일 엔드포인트의 JSON 배열**을 로컬 JSONL 파일로 수집할 때만 사용합니다. 조회 도구는 Python 표준 라이브러리이며 모델이나 브라우저를 실행하지 않습니다. 실제 사이트의 필드, 인증, 페이지 방식은 관찰한 계약으로 지정합니다.
+공식 문서나 허용된 화면 관찰로 확인한 **단일 엔드포인트의 JSON 배열**을 로컬 JSONL 파일로 수집할 때만 사용합니다. 조회 도구는 Python 표준 라이브러리이며 모델이나 브라우저를 실행하지 않습니다. 필드, 인증, 페이지 방식은 확인한 계약으로 지정합니다. 결과를 담을 새 폴더를 먼저 준비합니다. 기본 전체 수집 예산은 150초이며 `--deadline 초`로 바꿉니다. 진행 중인 입출력에서 제어가 돌아올 때 확인하며 서버 취소를 보장하지 않습니다. `status: partial`이면 완료한 페이지만 파일에 있습니다. 표본은 셀 240자와 응답 약 8 KiB 한도이며 생략 여부는 `previewTruncated`입니다.
 
 ```text
 python -X utf8 "<스킬 폴더>/scripts/query_get.py" --url "https://example.test/api/items" --items-path "data.items" --page-param page --page-size-param limit --page-size 100 --max-pages 5 --output "<새 결과 폴더>/items.jsonl"

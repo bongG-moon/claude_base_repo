@@ -174,7 +174,7 @@ def _using_backend(profile, secrets, *, demo, timeout_seconds, reuse=None):
             yield backend
 
 
-def execute(store: Store, engine, query_id, values, options=None, *, confirmed=False):
+def execute(store: Store, engine, query_id, values, options=None, *, confirmed=False, _registration_sample=False):
     """원래 요청이 명확한 일반 조회는 준비와 실행에 같은 연결을 사용합니다."""
     if not confirmed:
         raise ValueError('SQL과 조회 조건이 명확한 사용자 요청을 확인한 뒤 실행해 주세요.' if engine == 'datalake' else '조회할 DB와 쿼리, 조건이 명확한 사용자 요청을 확인한 뒤 실행해 주세요.')
@@ -190,20 +190,21 @@ def execute(store: Store, engine, query_id, values, options=None, *, confirmed=F
         with _using_backend(profile, secrets, demo=store.demo, timeout_seconds=selected['timeout']) as backend:
             reuse = (backend, fingerprint({'profile': profile, 'secrets': secrets, 'demo': store.demo}))
             proposal = plan(store, engine, query_id, values, options, _reuse=reuse,
-                            _prepared_context=prepared, _secrets=secrets)
+                            _prepared_context=prepared, _secrets=secrets, _registration_sample=_registration_sample)
             if proposal['requiresLargeApproval'] or proposal['conditionsTruncated']:
                 # 승인 대기 중 연결을 보관하지 않습니다. 이후 같은 계획을 run으로 실행합니다.
-                return dict(proposal, executed=False,
-                            nextStep='표시한 범위 또는 전체 조건을 확인한 뒤 같은 준비 번호로 실행하세요.')
+                return dict(proposal, executed=False)
             return run(store, engine, proposal['planId'], confirmed=True, _reuse=reuse,
                        _prepared_context=prepared, _execution_deadline=deadline)
     except Exception:
         # Opening a backend can fail before plan/run has consumed the proof.
-        _forget_size_evidence(store, identity)
+        if not _registration_sample:
+            _forget_size_evidence(store, identity)
         raise
 
 
-def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _prepared_context=None, _secrets=None):
+def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _prepared_context=None, _secrets=None,
+         _registration_sample=False):
     if not isinstance(values, dict):
         raise ValueError('조회 조건은 이름과 값으로 입력해 주세요.')
     selected = limits(options, engine)
@@ -217,10 +218,13 @@ def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _
     try:
         with _using_backend(profile, connection_secrets, demo=store.demo,
                             timeout_seconds=10 if selected['timeout'] is None else min(selected['timeout'], 10), reuse=_reuse) as backend:
-            observation = backend.inspect(query['sql'], binds)
+            # The SQLite demo's inspection runs a full COUNT. Registration needs
+            # only the bounded execution. Live adapters still check their plan or SDK.
+            observation = {} if _registration_sample and store.demo else backend.inspect(query['sql'], binds)
     except Exception:
         # E-HUB authenticates during inspection; never retain its earlier proof.
-        _forget_size_evidence(store, identity)
+        if not _registration_sample:
+            _forget_size_evidence(store, identity)
         raise
     exact = observation.get('exact_count')
     estimated = observation.get('estimated_rows')
@@ -231,7 +235,8 @@ def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _
     dates = [v.date() if isinstance(v, dt.datetime) else v for v in binds.values() if isinstance(v, dt.date)]
     if len(dates) > 1 and (max(dates) - min(dates)).days > 31:
         risks.append('입력한 날짜 사이가 31일을 넘습니다. 긴 기간 조회인지 확인해 주세요.')
-    if exact is not None and exact > selected['max_rows']:
+    over_limit = not _registration_sample and exact is not None and exact > selected['max_rows']
+    if over_limit:
         risks.append(f"현재 한도 {selected['max_rows']:,}행보다 결과가 많습니다. 확대할 행 수를 지정해 다시 준비하세요.")
     if estimated is not None and estimated > defaults['max_rows']:
         risks.append('예상 결과가 기본 조회 범위보다 큽니다.')
@@ -242,8 +247,8 @@ def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _
     risks = list(dict.fromkeys(risks))
     body = {**identity, 'createdAt':time.time(),
             'requiresLargeApproval':bool(risks), 'risks':risks,
-            'knownOverLimit': exact is not None and exact > selected['max_rows']}
-    previous = _previous_small_query(store, body)
+            'knownOverLimit': over_limit, 'registrationSample': _registration_sample}
+    previous = None if _registration_sample else _previous_small_query(store, body)
     if previous is not None:
         body['requiresLargeApproval'] = False
         body['sizeEvidenceResultId'] = previous['resultId']
@@ -295,6 +300,15 @@ def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _
         atomic_json(condition_file, conditions)
         conditions = {k: {'preview':str(v)[:120], 'itemCount':len(v) if isinstance(v,list) else None}
                       for k,v in list(conditions.items())[:20]}
+    if body['knownOverLimit']:
+        next_step = '현재 행 한도를 넘습니다. 조건을 좁히거나 사용자에게 허용할 행 한도를 확인해 새 계획을 준비하세요.'
+        arguments = None
+    else:
+        next_step = ('표시된 위험과 조회 범위로 실행할까요?' if body['requiresLargeApproval']
+                     else '확정된 조건으로 실행할까요?')
+        arguments = ['run', '--plan', plan_id, '--confirm']
+        if body['requiresLargeApproval']:
+            arguments.append('--allow-large')
     return {'ok':True, 'status':'confirmation_required', 'planId':plan_id,
             'queryName':query['name'], 'sourceName':profile['name'], 'conditions':conditions,
             'conditionsTruncated':truncated, 'conditionReviewFile':str(condition_file) if condition_file else None,
@@ -304,7 +318,15 @@ def plan(store: Store, engine, query_id, values, options=None, *, _reuse=None, _
             'sizeProbe':body.get('sizeProbe'),
             'notes':observation.get('notes', []) + analysis.get('advisories', []),
             'demo':store.demo, 'dataRowsReturned':0,
-            'nextStep':'조건과 확대 범위를 사용자에게 한 번 확인한 뒤 이 준비 번호로 실행하세요.'}
+            'nextStep':next_step, 'confirmedRunArgs':arguments}
+
+
+def approval_review(proposal):
+    """Only the bounded fields needed for reviewing and continuing a saved plan."""
+    return {key:proposal[key] for key in (
+        'planId', 'queryName', 'sourceName', 'risks', 'conditions', 'conditionsTruncated',
+        'conditionReviewFile', 'limits', 'requiresLargeApproval', 'notes', 'nextStep', 'confirmedRunArgs'
+    ) if key in proposal}
 
 
 def _cell(value):
@@ -359,7 +381,8 @@ def run(store: Store, engine, plan_id, *, confirmed=False, allow_large=False, _r
     store.claim_plan(plan_id)
     # Failure, interruption or a newly partial result must not retain an older
     # small-success receipt for the same request.
-    _forget_size_evidence(store, proposal)
+    if not proposal.get('registrationSample'):
+        _forget_size_evidence(store, proposal)
     result_id = uuid.uuid4().hex
     folder = safe_path(store.root / 'results' / result_id)
     folder.mkdir(parents=True, exist_ok=False)
@@ -432,8 +455,9 @@ def run(store: Store, engine, plan_id, *, confirmed=False, allow_large=False, _r
                 'message':('조회는 오류 없이 끝났지만 지정한 조건의 데이터는 0건입니다.' if count==0 else '조회 결과를 로컬에 저장했습니다.') if status=='complete' else '일부 데이터만 저장했습니다. 전체 결과로 해석하지 말고 범위 또는 한도를 다시 지정해 주세요.',
                 'dataRowsReturned':0})
     atomic_json(folder / 'metadata.json', metadata)
-    _remember_size_evidence(store, proposal, metadata,
-                            behavior_approved=allow_large or proposal.get('behaviorApprovalReused') is True)
+    if not proposal.get('registrationSample'):
+        _remember_size_evidence(store, proposal, metadata,
+                                behavior_approved=allow_large or proposal.get('behaviorApprovalReused') is True)
     _record_links(store, engine, proposal, metadata)
     return receipt(metadata)
 

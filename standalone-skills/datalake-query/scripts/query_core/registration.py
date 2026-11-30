@@ -144,7 +144,8 @@ def register_query(store, engine, spec, *, values=None, confirmed=False, query_i
             record.update(validationStatus='not_tested', message='쿼리만 저장했습니다. 실제 시험 조회는 실행하지 않았습니다.')
         else:
             try:
-                result = core.execute(store, engine, query['id'], conditions, {'max_rows': TEST_ROWS}, confirmed=True)
+                result = core.execute(store, engine, query['id'], conditions, {'max_rows': TEST_ROWS},
+                                      confirmed=True, _registration_sample=True)
             except AdapterError as error:
                 record.update(validationStatus='error', errorCode=error.code, errorDetails=error.details,
                               queryExecuted=error.details.get('stage') in {'query', 'fetch', 'timeout'}, message=error.message)
@@ -172,7 +173,7 @@ def register_query(store, engine, spec, *, values=None, confirmed=False, query_i
                     response['planId'] = result['planId']
                     response['requiresLargeApproval'] = result['requiresLargeApproval']
                     response['conditionsTruncated'] = result['conditionsTruncated']
-                    response['review'] = {key: result[key] for key in ('limits', 'notes', 'conditionReviewFile') if key in result}
+                    response['review'] = core.approval_review(result)
                     plan = store.get_plan(result['planId'])
                     plan['validationContext'] = {'queryId': query['id'], 'queryHash': record['queryHash']}
                     with store.connect() as connection:

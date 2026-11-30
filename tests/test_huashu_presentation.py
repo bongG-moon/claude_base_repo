@@ -11,6 +11,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT/'standalone-skills/huashu-presentation'
@@ -90,6 +91,18 @@ class HuashuPresentationTests(unittest.TestCase):
         self.assertEqual(source.count('id="frame"'),1)
         for file, content in originals.items():
             self.assertEqual(file.read_bytes(),content)
+
+    def test_share_bundle_contains_only_chosen_slides_and_resources(self):
+        source = self.source('slides/one.html')
+        style = self.root / 'deck.css'
+        style.write_text('.slide{color:black}', encoding='utf-8')
+        self.source('unrelated.html')
+        output = self.root / 'index.html'
+        bundle = self.root / 'share.zip'
+        self.index.build([source], output, bundle=bundle, assets=[style])
+        with ZipFile(bundle) as archive:
+            self.assertEqual(set(archive.namelist()), {'slides/one.html', 'deck.css', 'index.html'})
+            self.assertEqual(archive.read('index.html'), output.read_bytes())
 
     def test_existing_shell_output_is_not_changed(self):
         slide = self.source()

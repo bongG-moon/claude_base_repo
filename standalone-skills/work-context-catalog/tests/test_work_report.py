@@ -276,9 +276,10 @@ class ReportTests(unittest.TestCase):
             page.feed(source)
             self.assertEqual([], page.errors)
             self.assertEqual([], page.stack)
-            self.assertLess(source.index('id="report-start"'), source.index('class="guide-nav" open'))
-            self.assertLess(source.index('class="guide-nav" open'), source.index('id="workflows"'))
-            self.assertEqual(5, source.count('class="report-section card"'))
+            self.assertLess(source.index('id="report-start"'), source.index('class="guide-nav"'))
+            self.assertLess(source.index('class="guide-nav"'), source.index('id="workflows"'))
+            self.assertIn('<details><summary>보고서 읽는 방법', source)
+            self.assertEqual(5 if report else 4, source.count('class="report-section card"'))
             self.assertIn('id="download-markdown"', source)
 
     def test_requested_process_and_actual_calls_preserve_different_orders(self):

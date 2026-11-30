@@ -330,7 +330,7 @@ def text_content(node):
     return ''.join(text_content(v) if isinstance(v, Node) else html.unescape(v) for v in node.children)
 
 
-def prepare_structure(document):
+def prepare_structure(document, warnings):
     roots = [v for v in document.root.children if isinstance(v, Node)]
     if len(roots) != 1 or roots[0].tag != 'html':
         fail('invalid_document', 'html, head, body를 포함한 작성 HTML 파일을 사용하세요.')
@@ -381,10 +381,29 @@ def prepare_structure(document):
     # Respect explicit edit scopes. Otherwise add text scopes per slide without
     # replacing authored markup, inline emphasis or SVG text geometry.
     for slide in slides:
-        if any(v.has('data-edit') for v in (slide, *slide.nodes())):
+        marked = any(v.has('data-edit') for v in (slide, *slide.nodes()))
+        candidates = []
+        for node in slide.nodes():
+            if node.tag not in EDIT_TAGS or not text_content(node).strip():
+                continue
+            if any(child.tag not in INLINE_TEXT or child.has('data-edit') or child.has('data-no-edit')
+                   for child in node.nodes()):
+                continue
+            ancestor = node
+            while ancestor is not None:
+                if (ancestor.has('data-edit') or ancestor.has('data-no-edit') or ancestor.has('hidden')
+                        or ancestor.get('aria-hidden') == 'true' or ancestor.tag == 'aside'
+                        or ancestor.has('data-notes') and ancestor is not slide
+                        or 'speaker-notes' in ancestor.get('class', '').split()):
+                    break
+                ancestor = ancestor.parent
+            else:
+                candidates.append(node)
+        if marked and candidates:
+            labels = ', '.join(n.tag + ' ' + text_content(n).strip()[:24] for n in candidates[:2])
+            warnings.append(f'{slide.get("id")}: 편집 표시 없는 문구 {len(candidates)}개 ({labels}). 편집할 문구에 data-edit, 고정 문구에 data-no-edit를 지정하세요.')
+        if marked:
             continue
-        candidates = [v for v in slide.nodes() if v.tag in EDIT_TAGS and text_content(v).strip()
-                      and all(child.tag in INLINE_TEXT for child in v.nodes())]
         for index, node in enumerate(candidates, 1):
             node.set('data-edit', f'{slide.get("id")}-text-{index}')
     return root, head, body, slides
@@ -418,7 +437,7 @@ def build(source, output=None, *, font=None, width=1280, height=None):
     document = Document(raw)
     resources = Resources(source.parent)
     validate_document(document.root, resources, source.parent, warnings)
-    root, head, body, slides = prepare_structure(document)
+    root, head, body, slides = prepare_structure(document, warnings)
     editor_js = read_bounded(local_path(ASSETS / 'html-deck-editor.js'), MAX_ASSET, asset=True).decode('utf-8-sig')
     editor_css = read_bounded(local_path(ASSETS / 'html-deck-editor.css'), MAX_ASSET, asset=True).decode('utf-8-sig')
     editor_js = re.sub('</script', r'<\\/script', editor_js, flags=re.I)

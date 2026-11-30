@@ -47,6 +47,31 @@ class HtmlSelectionFlowTests(unittest.TestCase):
         self.assertIn(run.returncode, (0, 1), run.stderr)
         return run.returncode, json.loads(run.stdout)
 
+    def test_chart_reuses_numeric_facts_and_rejects_unknown_or_circular_bindings(self):
+        section = {'title': '실적', 'table': {'headers': ['목표', '실적'], 'rows': [[120, 100]]},
+                   'chart': {'type': 'pie', 'categories': ['목표', '실적'],
+                             'series': [{'name': '건수', 'values': [{'fact':'target'}, '{{fact:actual}}']}]}}
+        facts = [{'id': 'target', 'inputs': [{'table':[0, 0, 0]}]},
+                 {'id': 'actual', 'inputs': [{'table':[0, 0, 1]}]},
+                 {'id': 'combined', 'inputs': [{'chart':[0, 0, 0]}, {'chart':[0, 0, 1]}], 'expected': 220}]
+        spec = {**self.selected, 'facts': facts, 'sections': [section]}
+        code, receipt = self.build(spec)
+        self.assertEqual(0, code, receipt)
+        self.assertTrue(receipt['ok'])
+        for key in ('missing', 'combined'):
+            with self.subTest(key=key):
+                section['chart']['series'][0]['values'][0] = {'fact': key}
+                self.assertEqual('numeric_validation_failed', self.build(spec, key+'.html')[1]['code'])
+        section['table']['rows'][0] = [0, 0]
+        section['chart']['series'][0]['values'][0] = {'fact': 'target'}
+        facts.pop()
+        self.assertEqual('invalid_chart', self.build(spec, 'zero.html')[1]['code'])
+
+    def test_first_build_creates_documented_output_directory(self):
+        code, result = self.build(self.selected, 'html-report/outputs/report.html')
+        self.assertEqual(0, code, result)
+        self.assertTrue((self.root / 'html-report/outputs/report.html').is_file())
+
     def test_unselected_build_is_one_normal_pause_before_asset_reads(self):
         spec = {**self.spec, 'sections': [{'image': {'path': 'not-yet-read.png'}}]}
         code, result = self.build(spec)

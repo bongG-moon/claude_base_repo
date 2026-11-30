@@ -217,7 +217,8 @@ def startup(store, engine):
     cleanup = None
     if items:
         try:
-            cleanup = results.prepare_cleanup(store, engine, [item['resultId'] for item in items])
+            cleanup = results.prepare_cleanup(store, engine, [item['resultId'] for item in items],
+                                              _candidates=items)
         except (ValueError, OSError):
             # 이전 결과의 변경/잠금은 새 조회를 막을 이유가 아닙니다.
             cleanup = {'ok': False, 'status': 'retained', 'count': 0,

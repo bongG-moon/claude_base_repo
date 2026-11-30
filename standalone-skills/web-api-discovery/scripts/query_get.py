@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -60,6 +61,44 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def add_preview(result, rows, count):
+    """Keep full rows on disk; budget the serialized receipt in UTF-8 bytes."""
+    result.update(preview=[], previewTruncated=False)
+    def fits():
+        return len(json.dumps(result, ensure_ascii=False).encode('utf-8')) <= 8192
+    for row in rows[:count]:
+        sample = {}
+        result['preview'].append(sample)
+        if not fits():
+            result['preview'].pop()
+            result['previewTruncated'] = True
+            break
+        for key, value in row.items():
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            sample[key] = value
+            if len(text) > 240:
+                sample[key] = text[:239] + '…'
+                result['previewTruncated'] = True
+            if not fits():
+                del sample[key]
+                result['previewTruncated'] = True
+                return
+
+
+def read_page(response, deadline):
+    data = bytearray()
+    while len(data) <= MAX_BYTES:
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        chunk = response.read1(min(65536, MAX_BYTES + 1 - len(data)))
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        if not chunk:
+            break
+        data.extend(chunk)
+    return bytes(data)
+
+
 def params_from_url(url):
     p = urllib.parse.urlsplit(url)
     if p.scheme not in ('http', 'https') or not p.hostname or p.username or p.password or p.fragment:
@@ -88,6 +127,7 @@ def main(argv=None):
     ap.add_argument('--max-pages', type=int, default=5)
     ap.add_argument('--max-rows', type=int, default=500)
     ap.add_argument('--timeout', type=int, default=30)
+    ap.add_argument('--deadline', type=int, default=150, help='전체 페이지 수집의 대기 예산(초)')
     ap.add_argument('--param', action='append', default=[])
     ap.add_argument('--bearer-env')
     ap.add_argument('--preview', type=int, default=0)
@@ -95,6 +135,8 @@ def main(argv=None):
     try:
         if not (1 <= args.page_size <= 1000 and 1 <= args.max_pages <= 100 and 1 <= args.max_rows <= 10000 and 1 <= args.timeout <= 120 and 0 <= args.preview <= 5 and args.start_page >= 0):
             raise Stop('invalid_limit', '페이지, 건수 또는 대기 시간 범위를 확인해 주세요.')
+        if args.deadline < 1:
+            raise Stop('invalid_limit', '전체 대기 예산은 1초 이상으로 지정하세요.')
         cursor_mode = bool(args.cursor_param or args.next_cursor_path)
         if cursor_mode and not (args.cursor_param and args.next_cursor_path):
             raise Stop('invalid_parameter', '커서 파라미터 이름과 다음 커서 위치를 함께 지정하세요.')
@@ -136,7 +178,11 @@ def main(argv=None):
         rows, pages, seen, total_bytes = [], 0, set(), 0
         cursor, seen_cursors = None, set()
         complete, reason = False, 'page_limit'
+        deadline = time.monotonic() + args.deadline
         for offset in range(args.max_pages):
+            remaining_time = deadline - time.monotonic()
+            if remaining_time <= 0:
+                reason = 'deadline'; break
             query = params + [(args.page_size_param, str(args.page_size))]
             if not cursor_mode:
                 query.append((args.page_param, str(args.start_page + offset)))
@@ -146,11 +192,13 @@ def main(argv=None):
             if auth:
                 req.add_header('Authorization', 'Bearer ' + auth)
             try:
-                with opener.open(req, timeout=args.timeout) as response:
-                    raw = response.read(MAX_BYTES + 1)
+                with opener.open(req, timeout=min(remaining_time, args.timeout)) as response:
+                    raw = read_page(response, deadline)
             except urllib.error.HTTPError as error:
                 raise Stop('http_error', f'조회가 중단됐습니다. HTTP {error.code}; 인증·접근 권한과 요청 범위를 확인해 주세요.') from None
-            except (urllib.error.URLError, OSError, ValueError):
+            except (urllib.error.URLError, OSError, ValueError) as error:
+                if (isinstance(error, TimeoutError) or isinstance(getattr(error, 'reason', None), TimeoutError)) and time.monotonic() >= deadline:
+                    reason = 'deadline'; break
                 raise Stop('connection_error', '연결에 실패했습니다. 주소와 허용된 네트워크를 확인해 주세요.') from None
             if len(raw) > MAX_BYTES:
                 raise Stop('response_too_large', '단일 응답이 안전 한도를 넘어 중단했습니다.')
@@ -204,6 +252,8 @@ def main(argv=None):
                     reason = 'repeated_cursor'; break
                 seen_cursors.add(next_cursor)
                 cursor = next_cursor
+        if reason == 'deadline' and not pages:
+            raise Stop('deadline', '전체 대기 예산 안에 첫 페이지를 완료하지 못했습니다. 조회 범위나 대기 시간을 조정하세요.')
         rows, masked_count = redact_records(rows)
         encoded = ''.join(json.dumps(row, ensure_ascii=False, separators=(',', ':'))+'\n' for row in rows).encode('utf-8')
         try:
@@ -216,14 +266,16 @@ def main(argv=None):
                 raise
         except OSError:
             raise Stop('output_unavailable', '결과를 새 파일로 저장하지 못했습니다.') from None
-        result = {'ok': True, 'rows': len(rows), 'pages': pages, 'complete': complete, 'redacted_fields': masked_count,
+        result = {'ok': True, 'status': 'success' if complete else 'partial',
+                  'summary': '조회 범위 전체를 저장했습니다.' if complete else '일부 페이지만 저장했습니다. 중단 사유를 확인하세요.',
+                  'rows': len(rows), 'pages': pages, 'complete': complete, 'redacted_fields': masked_count,
                   'stop_reason': reason, 'output': str(output)}
         if args.preview:
-            result['preview'] = rows[:args.preview]
+            add_preview(result, rows, args.preview)
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except Stop as error:
-        print(json.dumps({'ok':False,'code':error.code,'message':str(error)}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({'ok':False,'status':'failed','code':error.code,'message':str(error)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
 

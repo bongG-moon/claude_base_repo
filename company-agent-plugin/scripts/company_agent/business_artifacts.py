@@ -140,6 +140,11 @@ def _check_content_scope(spec):
         raise ArtifactError("protected_input", "보호 또는 접근 제한이 표시된 자료는 자동 처리하지 않습니다.")
 
 
+def _validate_pie(series):
+    if len(series) != 1 or any(v < 0 for v in series[0]["values"]) or sum(series[0]["values"]) == 0:
+        raise ArtifactError("invalid_chart", "원형 차트는 합계가 양수인 한 개의 음수 없는 계열만 지원합니다.")
+
+
 def _normalize(spec: dict[str, Any], *, html_tables: bool = False) -> dict[str, Any]:
     if not isinstance(spec, dict):
         raise ArtifactError("invalid_spec", "작업 내용은 JSON 객체로 전달해 주세요.")
@@ -247,11 +252,15 @@ def _normalize(spec: dict[str, Any], *, html_tables: bool = False) -> dict[str, 
                 if not isinstance(serie, dict) or not isinstance(serie.get("values"), list) or len(serie["values"]) != len(categories):
                     raise ArtifactError("invalid_chart", "차트 항목과 수치의 개수가 같아야 합니다.")
                 values = serie["values"]
-                if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e15 for v in values):
-                    raise ArtifactError("invalid_chart", "차트에는 유한한 숫자만 사용할 수 있습니다.")
+                from .report_facts import chart_fact_id
+                for v in values:
+                    if type(v) in (int, float) and abs(v) <= 1e15 and math.isfinite(v):
+                        continue
+                    if not (html_tables and chart_fact_id(v)):
+                        raise ArtifactError("invalid_chart", "차트 값에는 유한한 숫자 또는 등록한 공통 수치 참조를 지정하세요." if html_tables else "차트에는 유한한 숫자만 사용할 수 있습니다.")
                 checked.append({"name": _text(serie.get("name", "값"), 200), "values": values})
-            if chart.get("type") == "pie" and (len(checked) != 1 or any(v < 0 for v in checked[0]["values"]) or sum(checked[0]["values"]) == 0):
-                raise ArtifactError("invalid_chart", "원형 차트는 합계가 양수인 한 개의 음수 없는 계열만 지원합니다.")
+            if chart.get("type") == "pie" and not html_tables:
+                _validate_pie(checked)
             section["chart"] = {"type": chart.get("type", "column"), "categories": [_text(v, 200) for v in categories], "series": checked}
         if "image" in row:
             section["image"] = _image(row["image"])
@@ -421,7 +430,7 @@ def create_html(spec: dict[str, Any], output: Path, *, require_choices: bool = F
             data['referenceCss'] = theme_css(reference)
             # Structural counts are cues, not imported DOM or proof of visual similarity.
             data['referenceNavigation'] = bool(reference.get('layoutHints', {}).get('navigation'))
-        from .report_facts import FactError, resolve, bind
+        from .report_facts import FactError, resolve, bind, chart_fact_id
         from .report_design import render
         try:
             facts, validation = resolve(spec, data["sections"])
@@ -481,6 +490,17 @@ def create_html(spec: dict[str, Any], output: Path, *, require_choices: bool = F
                     row["chart"]["categories"] = [bind(value, facts) for value in row["chart"]["categories"]]
                     for series in row["chart"]["series"]:
                         series["name"] = bind(series["name"], facts)
+                        numbers = []
+                        for value in series["values"]:
+                            key = chart_fact_id(value)
+                            if key:
+                                if key not in facts:
+                                    raise FactError(f"차트에서 참조한 공통 수치 {key}가 없습니다.")
+                                value = float(facts[key]["number"])
+                            numbers.append(value)
+                        series["values"] = numbers
+                    if row["chart"]["type"] == "pie":
+                        _validate_pie(row["chart"]["series"])
                 kpis = raw.get("kpis", [])
                 if not isinstance(kpis, list) or len(kpis) > 6:
                     raise ArtifactError("invalid_kpi", "한 페이지의 핵심 지표는 6개 이하로 구성해 주세요.")

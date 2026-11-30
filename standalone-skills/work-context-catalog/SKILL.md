@@ -9,13 +9,13 @@ Python 3.11 이상으로 현재 사용자의 기록에서 다른 사람이 다�
 
 ## 실행
 
-알고 있는 업무 폴더를 사용하고 위치가 빠진 경우만 묻습니다. 지정한 폴더의 Markdown과 현재 사용자의 알려진 Claude Code 및 Codex 세션을 함께 확인합니다. `<스킬 폴더>`는 지금 읽은 SKILL.md의 실제 폴더입니다.
+알고 있는 업무 폴더를 사용하고 위치가 빠진 경우만 묻습니다. 지정한 폴더의 Markdown과 요청 범위에 속하는 Claude Code 및 Codex 세션을 함께 확인합니다. `<스킬 폴더>`는 `scripts/work_catalog.py`를 포함한 실행 자료 폴더입니다.
 
 ```text
-python -X utf8 "<스킬 폴더>/scripts/work_catalog.py" --root "<업무 폴더>" --output "<업무 폴더>/work-context-catalog/outputs/<새 작업명>"
+python -X utf8 "<스킬 폴더>/scripts/work_catalog.py" --root "<업무 폴더>" --session-scope project --output "<업무 폴더>/work-context-catalog/outputs/<새 작업명>"
 ```
 
-- 여러 업무 폴더는 `--root`를 반복합니다. 사용자 지정 경로를 존중하고 기존 결과를 덮어쓰지 않습니다.
+- 한 프로젝트를 요청하면 위 명령을 사용합니다. 전체 사용 현황을 요청하면 `--session-scope account`(기존 기본값)를 쓰며 여러 업무 폴더는 `--root`를 반복합니다. 파일 수정일 기준 기간을 지정했으면 `--modified-since YYYY-MM-DD`를 붙입니다.
 - Claude만 요청하면 `CLAUDE_CONFIG_DIR` 또는 현재 사용자의 `.claude` 아래 `projects`를 `--profile-root`로 지정합니다. 명시한 프로필이 있으면 다른 기본 프로필을 자동 탐색하지 않습니다.
 - 문서만 확인할 때는 `--no-sessions`, 지정한 범위의 기록만 읽을 때는 `--no-auto-sessions`를 사용합니다. 기존 분류와 흐름만 필요하면 `--summary-only`를 사용합니다.
 - 업무 지식은 업무 폴더와 세션을 함께 확인할 때 기본으로 생성합니다. 문맥을 해석해야 읽을 수 있는 분기와 판단 조건이 중요하면 첫 실행 전 [근거를 해석하는 방법](references/knowledge-analysis.md)을 읽고 이번 요청 안에서 보완합니다.

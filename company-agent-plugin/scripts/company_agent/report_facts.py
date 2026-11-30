@@ -22,6 +22,15 @@ HANDOFF_MAX_ITEMS = 12
 HANDOFF_MAX_CHARS = 4000
 
 
+def chart_fact_id(value):
+    if isinstance(value, dict) and set(value) == {"fact"} and isinstance(value["fact"], str):
+        return value["fact"] if re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}", value["fact"]) else None
+    if isinstance(value, str):
+        match = re.fullmatch(r"\{\{fact:([a-zA-Z][a-zA-Z0-9_-]{0,63})\}\}", value)
+        return match.group(1) if match else None
+    return None
+
+
 def number(value: Any) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
         raise FactError("계산에는 숫자만 사용해 주세요.")
@@ -60,7 +69,8 @@ def resolve(spec: dict, sections: list[dict]) -> tuple[dict, dict]:
             cell = section[kind]["rows"][pos[1]][pos[2]] if kind == "table" else section[kind]["series"][pos[1]]["values"][pos[2]]
         except (IndexError, KeyError, TypeError):
             raise FactError("계산에 참조한 표/차트 셀을 찾을 수 없습니다.") from None
-        return number(cell)
+        chart_key = chart_fact_id(cell) if kind == "chart" else None
+        return operand({"fact": chart_key}) if chart_key else number(cell)
 
     for row in raw:
         if not isinstance(row, dict):

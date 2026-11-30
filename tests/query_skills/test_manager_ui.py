@@ -185,6 +185,18 @@ class ManagerUITests(unittest.TestCase):
         self.assertEqual('new_reader', self.store.secrets('production')['user'])
         self.assertNotIn(self.credentials['password'], json.dumps(data))
 
+    def test_oracle_advanced_mode_can_be_changed_without_reentering_password(self):
+        folder = Path(self.temp.name)
+        fields = self.save_values(id='production', password='', mode='thick', client_lib_dir=str(folder))
+        self.assertEqual(self.api('save', **fields)[0], 200)
+        _, detail = self.api('profile', id='production')
+        self.assertEqual(detail['profile']['client_lib_dir'], str(folder))
+        self.assertEqual(self.api('save', **dict(fields, client_lib_dir='missing-relative'))[0], 400)
+        self.assertEqual(self.api('save', **dict(fields, mode='thin', client_lib_dir=''))[0], 200)
+        self.assertEqual(self.store.profile('production')['mode'], 'thin')
+        self.assertNotIn('client_lib_dir', self.store.profile('production'))
+        self.assertEqual(self.credentials['password'], self.store.secrets('production')['password'])
+
     def test_required_fields_wrong_types_and_cross_engine_access_do_not_mutate(self):
         bad = [self.save_values(password=''), self.save_values(user=''), self.save_values(dsn=''),
                self.save_values(id='lake'), self.save_values(id='../escape'), self.save_values(name=['bad']),

@@ -139,6 +139,11 @@ class QueryWorkflowTests(unittest.TestCase):
         self.assertEqual(pending['pendingStage'], 'target')
         self.assertNotIn('conditions', pending)
         self.assertNotIn('targetParams', pending)
+        review = pending['review']
+        self.assertEqual(review['conditions']['processes'], {'itemCount': 2})
+        self.assertTrue(review['risks'])
+        self.assertNotEqual(pending['conditionReviewFile'], pending['workflowFile'])
+        self.assertEqual(set(read_json(pending['conditionReviewFile'])['processes']), {'WB', 'DA'})
         still_pending = workflow.resume_workflow(self.store, 'demo', pending['workflowId'], confirmed=True)
         self.assertEqual(still_pending['planId'], pending['planId'])
         self.assertEqual(self.count_plans(), 2)
