@@ -38,6 +38,73 @@ def report(*conversations, installed=()):
 
 
 class WorkflowPatternTests(unittest.TestCase):
+    def test_skill_time_is_max_recorded_roundtrip_not_parallel_sum(self):
+        c = Conversation("timing")
+        for second, text in [(2, "ok"), (3, "ok"), (59, '{"status":"approval_required"}')]:
+            c.tool("Skill", {"skill": "oracle-query"}, text)
+            c.rows[-2]["timestamp"] = "2026-12-01T00:00:00Z"
+            c.rows[-1]["timestamp"] = f"2026-12-01T00:00:{second:02}Z"
+        c.tool("Skill", {"skill": "oracle-query"}, "missing time")
+        item, = report(c)["skillLoad"]["skills"]
+        self.assertEqual((2, 3000, "S1/T1"), (item["timedCalls"], item["maxRoundTripMs"], item["slowestEvidence"]))
+
+    def test_skill_load_counts_attachment_and_direct_script_only(self):
+        c = Conversation("secret")
+        c.tool("Skill", {"skill": "oracle-query"}, "ok")
+        root = "C:/private files/.claude/skills/oracle-query"
+        body = "Base directory for this skill: " + root + "\n" + "비" * 14000
+        c.rows.append({"type": "user", "uuid": "meta", "isMeta": True,
+                       "message": {"content": [{"type": "text", "text": body}]}})
+        script = f'python -X utf8 -B "{root}/source/skills/oracle-query/scripts/query.py" execute'
+        c.tool("PowerShell", {"command": script}, "ab")
+        c.tool("Bash", {"command": "echo " + script}, "x" * 13000)
+        c.tool("Bash", {"command": "python other.py " + script}, "x" * 13000)
+        c.tool("mcp__unrelated", {}, "x" * 15000)
+        data = report(c, c)
+        row, = data["skillLoad"]["skills"]
+        self.assertEqual((1, 1, len(body), 4), (row["invocations"], row["runnerCalls"], row["materialChars"], row["responseChars"]))
+        self.assertEqual("largeMaterials", data["experiment"]["signal"])
+        self.assertEqual("untested", data["experiment"]["status"])
+        self.assertNotRegex(json.dumps(data, ensure_ascii=False), r"private files|비비|secret|mcp__")
+
+    def test_skill_trial_points_to_failure_and_skips_approval(self):
+        c = Conversation("s")
+        cmd = {"command": "python standalone-skills/presentation/scripts/slides.py"}
+        for _ in range(2):
+            c.tool("Bash", cmd, '{"status":"input_required"}', True)
+            c.request()
+        self.assertNotIn("experiment", report(c))
+        for _ in range(2):
+            c.tool("Bash", cmd, "failed", True)
+        data = report(c)
+        row, = data["skillLoad"]["skills"]
+        self.assertEqual((2, 2, 1), (row["waiting"], row["failures"], row["repeatedFailures"]))
+        self.assertEqual(["S1/T3"], data["experiment"]["evidence"])
+        self.assertEqual("repeatedFailures", data["experiment"]["signal"])
+
+    def test_skill_load_duplicate_read_and_separate_private_identifiers(self):
+        c = Conversation("s")
+        c.tool("Skill", {"skill": "private-unknown"}, "ok")
+        for _ in range(2):
+            c.read("internal", path=".claude/skills/week-plan/SKILL.md")
+        data = report(c, installed=["week-plan"])
+        self.assertEqual("week-plan", data["experiment"]["skill"])
+        self.assertEqual("duplicateReads", data["experiment"]["signal"])
+        self.assertEqual(2, len(data["skillLoad"]["skills"]))
+        self.assertNotRegex(str(data), "private-unknown|internal")
+
+    def test_skill_load_bounded_and_audit_ignored(self):
+        c = Conversation("f")
+        for i in range(16):
+            c.tool("Skill", {"skill": "custom-" + str(i)}, "a" * i)
+        c.request()
+        c.tool("Skill", {"skill": "presentation"}, "x" * 20000)
+        c.tool("Bash", {"command": 'python .claude/skills/workflow-review/scripts/review.py --project . --session-id x --baseline-session y'}, "receipt")
+        data = report(c)
+        self.assertEqual(4, data["skillLoad"]["omitted"])
+        self.assertEqual(15, data["skillLoad"]["skills"][0]["responseChars"])
+        self.assertNotIn("experiment", data)
+
     def test_duplicate_reads_require_same_content_range_and_task(self):
         c = Conversation("private-id")
         for content, offset in [("가", 1), ("나", 2), ("가", 1), ("다", 1)]:
@@ -68,7 +135,37 @@ class WorkflowPatternTests(unittest.TestCase):
         f = {f["kind"]: f for f in report(c)["findings"]}
         self.assertEqual((3, chars * 3), (f["large_data"]["count"], f["large_data"]["observedChars"]))
         self.assertEqual(1, f["duplicate_read"]["count"])
+        self.assertEqual({"file": chars, "shell": chars, "mcp": chars}, f["large_data"]["charsBySource"])
         self.assertNotIn("핵", json.dumps(f, ensure_ascii=False))
+
+    def test_same_failed_retry_is_scoped_and_redacted(self):
+        c = Conversation("private")
+        args = {"command": "python secret.py"}
+        for _ in range(3):
+            c.tool("PowerShell", args, "private error", True)
+        c.tool("PowerShell", args, "other error", True)
+        c.tool("PowerShell", {"command": "changed"}, "other error", True)
+        c.request()
+        c.tool("PowerShell", {"command": "changed"}, "other error", True)
+        c.rows.append({"type": "system", "subtype": "compact_boundary"})
+        c.tool("PowerShell", {"command": "changed"}, "other error", True)
+        for _ in range(2):
+            c.tool("Bash", args, '{"status":"large_query_approval_required"}', True)
+        f = report(c, c)["findings"]
+        self.assertEqual([("repeated_failure", 2)], [(x["kind"], x["count"]) for x in f])
+        self.assertEqual({"shell": 26}, f[0]["charsBySource"])
+        self.assertNotRegex(str(f), r"secret|private|other error")
+
+    def test_structured_failures_exclude_parallel_calls_and_success(self):
+        c = Conversation("mcp")
+        for _ in range(2):
+            c.tool("mcp__private__read", {"id": 1}, '{"status":"failed"}')
+        self.assertEqual(1, report(c)["findings"][0]["count"])
+        c.rows[2], c.rows[3] = c.rows[3], c.rows[2]
+        self.assertEqual([], report(c)["findings"])
+        c.rows[2], c.rows[3] = c.rows[3], c.rows[2]
+        c.rows[2]["message"]["content"][0]["content"] = '{"status":"success"}'
+        self.assertEqual([], report(c)["findings"])
 
     def test_recurring_output_verified_and_installed_match(self):
         def workflow(series):

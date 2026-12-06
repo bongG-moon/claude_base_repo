@@ -80,8 +80,14 @@ def same_project(cwd, project):
     return os.path.normcase(os.path.normpath(cwd)) == os.path.normcase(str(project))
 
 
-def installed_names(project):
-    root = project / ".claude" / "skills"
+def installed_names(project, config=None):
+    roots = [project / ".claude" / "skills"]
+    if config is not None:
+        roots.append(Path(os.path.abspath(config)) / "skills")
+    return sorted(set().union(*(manifest_names(root) for root in roots)))
+
+
+def manifest_names(root):
     names = set()
     try:
         safe_stat(root)
@@ -201,7 +207,14 @@ def transcript_rows(path, project, since, coverage, reasons, observed):
                 if when is None or when < since:
                     continue
             if record.get("isMeta") and not record.get("isCompactSummary"):
-                continue
+                # The analyzer only recognizes an explicit skill directory in this metadata.
+                if record.get("type") != "user" or not isinstance(record.get("message"), dict):
+                    continue
+                payload = record["message"].get("content")
+                if isinstance(payload, list) and payload and isinstance(payload[0], dict):
+                    payload = payload[0].get("text")
+                if not isinstance(payload, str) or not payload.startswith("Base directory for this skill: "):
+                    continue
             observed["records"] += 1
             if when is not None:
                 observed["latest"] = max(when, observed.get("latest", when))
@@ -257,8 +270,9 @@ def review(scope, project, session_id, days, config):
     coverage["sessions"] = len(reviews)
     if not reviews and not reasons and scope == "session":
         return unavailable("current_session_not_verified")
-    result = summarize(reviews, installed=installed_names(project))
-    used = {ref.partition("/")[0] for finding in result.get("findings", [])
+    result = summarize(reviews, installed=installed_names(project, config))
+    entries = result.get("findings", []) + result.get("skillLoad", {}).get("skills", []) + [result.get("experiment", {})]
+    used = {ref.partition("/")[0] for finding in entries
             for ref in finding.get("evidence", [])}
     result["evidenceSessions"] = {label: info for label, info in sources.items() if label in used}
     result.update(scope=scope, status="partial" if reasons else "success", coverage=coverage,
@@ -268,16 +282,45 @@ def review(scope, project, session_id, days, config):
     return result
 
 
+def compare(current, baseline):
+    """Report only observable deltas. Equivalence and a holdout cannot be inferred from IDs."""
+    if any(data.get("status") != "success" for data in (baseline, current)):
+        return {"status": "unavailable", "reason": "incomplete_session"}
+    if not current["tasksReviewed"] or baseline["tasksReviewed"] != current["tasksReviewed"]:
+        return {"status": "unavailable", "reason": "task_count_mismatch_or_empty"}
+    def index(data):
+        return {row["skill"]: row for row in data["skillLoad"]["skills"] if row["skill"]}
+    before, after = index(baseline), index(current)
+    deltas = []
+    for name in sorted(before.keys() & after.keys()):
+        fields = ("runnerCalls", "materialChars", "responseChars", "failures", "duplicateReads",
+                  "repeatedFailures", "largeMaterials", "largeResponses", "partial", "waiting", "pending")
+        delta = {k: after[name].get(k, 0) - before[name].get(k, 0) for k in fields}
+        deltas.append({"skill": name, "delta": {k: n for k, n in delta.items() if n}})
+    token_delta = {k: value - baseline["usage"][k] for k, value in current["usage"].items()
+                   if k.endswith("_tokens") and value is not None and baseline["usage"].get(k) is not None}
+    return {"status": "observed_only", "matched": deltas, "sessionTokenDelta": token_delta,
+            "summary": "현재 기록에서 이전 기록을 뺀 값입니다. 업무 조건과 결과가 같은지 확인하기 전에는 개선으로 판단하지 않습니다."}
+
+
 def main():
     parser = argparse.ArgumentParser(description="현재 세션 또는 지정한 프로젝트의 Claude Code 이용 방식 점검")
     parser.add_argument("--scope", choices=["session", "project"], default="session")
     parser.add_argument("--project", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     parser.add_argument("--session-id", default=os.environ.get("CLAUDE_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID"))
     parser.add_argument("--days", type=int, default=7)
+    parser.add_argument("--baseline-session", help="전후 비교를 요청받은 경우에만 같은 프로젝트의 이전 대화 ID 지정")
     args = parser.parse_args()
     config = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
-    print(json.dumps(review(args.scope, args.project, args.session_id, args.days, config),
-                     ensure_ascii=False, separators=(",", ":")))
+    result = review(args.scope, args.project, args.session_id, args.days, config)
+    if args.baseline_session is not None:
+        if args.scope != "session" or not SESSION_ID.fullmatch(args.baseline_session) or args.baseline_session.lower() == (args.session_id or "").lower():
+            result["comparison"] = {"status": "unavailable", "reason": "distinct_session_ids_required"}
+        elif result["status"] != "success":
+            result["comparison"] = {"status": "unavailable", "reason": "incomplete_session"}
+        else:
+            result["comparison"] = compare(result, review("session", args.project, args.baseline_session, args.days, config))
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
 
 
 if __name__ == "__main__":

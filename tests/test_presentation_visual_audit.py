@@ -55,11 +55,14 @@ class AuditTests(unittest.TestCase):
             p=subprocess.run([str(NODE),str(SCRIPT),'--input',str(source),'--output',str(dest),'--browser',str(BROWSER)],capture_output=True,text=True,encoding='utf-8',env=env,timeout=45)
             self.assertEqual(0,p.returncode,p.stdout+p.stderr)
             data=json.loads(p.stdout);self.assertEqual('ok',data['status'])
-            self.assertTrue(any(c['text']==text and 'line breaks' in c['change'] for c in data['textLinePreservation']['changes']))
+            self.assertEqual('2.1.3',data['library']['version'])
+            self.assertEqual('ko-KR',data['language'])
+            self.assertFalse(data['textLinePreservation']['changes'], 'Native line breaks must not be inserted twice')
             with ZipFile(dest) as archive:slide=ET.fromstring(archive.read('ppt/slides/slide1.xml'))
             ns={'a':'http://schemas.openxmlformats.org/drawingml/2006/main','p':'http://schemas.openxmlformats.org/presentationml/2006/main'}
             shape=next(s for s in slide.findall('.//p:sp',ns) if ''.join(t.text or '' for t in s.findall('.//a:t',ns))==text)
-            self.assertGreater(len(shape.findall('.//a:br',ns)),0)
+            self.assertEqual(2,len(shape.findall('.//a:br',ns)))
+            self.assertEqual({'ko-KR'},{r.get('lang') for r in shape.findall('.//a:rPr',ns)})
             self.assertEqual('none',shape.find('.//a:bodyPr',ns).get('wrap'))
             self.assertEqual(before,source.read_bytes())
 
@@ -70,7 +73,7 @@ class AuditTests(unittest.TestCase):
             :root{--slide-width:400px;--slide-height:300px}
             .slide{position:relative;width:400px;height:300px;overflow:hidden}
             table{position:absolute;left:20px;top:30px;border-collapse:collapse;width:250px}
-            td,th{padding:7px 10px;font-size:18px;line-height:1.4}
+            td,th{padding:0 10px 7px;font-size:18px;line-height:1.4}
             </style></head><body><main id="deck"><section class="slide">
             <table><tr><th>항목</th><th>결과</th></tr><tr><td>생산</td><td>126</td></tr></table>
             </section></main></body></html>''',encoding='utf-8')
@@ -78,7 +81,7 @@ class AuditTests(unittest.TestCase):
             p=subprocess.run([str(NODE),str(SCRIPT),'--input',str(source),'--output',str(dest),'--browser',str(BROWSER)],capture_output=True,text=True,encoding='utf-8',env=env,timeout=45)
             self.assertEqual(0,p.returncode,p.stdout+p.stderr)
             data=json.loads(p.stdout);self.assertEqual('ok',data['status'])
-            self.assertEqual([2],[t['rows'] for t in data['tableGeometry']['changed']])
+            self.assertFalse(data['tableGeometry']['skipped'])
             with ZipFile(dest) as archive:slide=ET.fromstring(archive.read('ppt/slides/slide1.xml'))
             ns={'a':'http://schemas.openxmlformats.org/drawingml/2006/main'}
             table=slide.find('.//a:tbl',ns);self.assertIsNotNone(table)
@@ -86,6 +89,9 @@ class AuditTests(unittest.TestCase):
             self.assertTrue(all(int(r.get('h'))>0 for r in rows))
             self.assertTrue(all(int(c.get('w'))>0 for c in table.findall('a:tblGrid/a:gridCol',ns)))
             self.assertEqual(int(rows[1].find('a:tc/a:tcPr',ns).get('marL')),95250)
+            self.assertEqual(int(rows[1].find('a:tc/a:tcPr',ns).get('marT')),0)
+            self.assertEqual(int(rows[1].find('a:tc/a:tcPr',ns).get('marB')),66675)
+            self.assertEqual({'ko-KR'},{r.get('lang') for r in table.findall('.//a:rPr',ns)})
             self.assertEqual(''.join(t.text or '' for t in table.findall('.//a:t',ns)),'항목결과생산126')
 
     def test_multiline_inline_bold_retains_text_and_individual_run_formatting(self):
@@ -101,11 +107,11 @@ class AuditTests(unittest.TestCase):
             env=os.environ.copy();env['NODE_PATH']=str(MODULES)
             p=subprocess.run([str(NODE),str(SCRIPT),'--input',str(source),'--output',str(dest),'--browser',str(BROWSER)],capture_output=True,text=True,encoding='utf-8',env=env,timeout=45)
             self.assertEqual(0,p.returncode,p.stdout+p.stderr);data=json.loads(p.stdout)
-            self.assertTrue(any(c['text']==text and 'line breaks' in c['change'] for c in data['textLinePreservation']['changes']))
+            self.assertFalse(data['textLinePreservation']['changes'], 'Do not split runs that the exporter already wrapped')
             with ZipFile(dest) as archive:slide=ET.fromstring(archive.read('ppt/slides/slide1.xml'))
             ns={'a':'http://schemas.openxmlformats.org/drawingml/2006/main','p':'http://schemas.openxmlformats.org/presentationml/2006/main'}
             shape=next(s for s in slide.findall('.//p:sp',ns) if ''.join(t.text or '' for t in s.findall('.//a:t',ns))==text)
-            self.assertGreater(len(shape.findall('.//a:br',ns)),0)
+            self.assertEqual(2,len(shape.findall('.//a:br',ns)))
             runs=shape.findall('.//a:r',ns)
             self.assertEqual(''.join(t.text or '' for r in runs for t in r.findall('a:t',ns)),text)
             bold=''.join(''.join(t.text or '' for t in r.findall('a:t',ns)) for r in runs if r.find('a:rPr',ns).get('b')=='1')
@@ -128,6 +134,29 @@ class AuditTests(unittest.TestCase):
             with ZipFile(dest) as archive:slide=ET.fromstring(archive.read('ppt/slides/slide1.xml'))
             ns={'a':'http://schemas.openxmlformats.org/drawingml/2006/main'}
             self.assertIn('강조 문구: 같은 구조에서 추가로 긴 설명을 표기합니다.',''.join(t.text or '' for t in slide.findall('.//a:t',ns)))
+
+    def test_uneven_text_columns_hint_is_scoped_and_does_not_block(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); source=root/'source.html'
+            long='<br>'.join(['한글 비교 자료']*8)
+            short='생산량 126&nbsp;건'
+            source.write_text('''<!doctype html><html lang="ko"><head><style>
+            .slide{width:500px;height:300px;font-size:20px;line-height:1.3}
+            .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+            </style></head><body><main id="deck">''' + ''.join(
+                f'<section class="slide"><div class="pair"><div>{long}</div><div>{other}</div></div></section>'
+                for other in (short,long,short+'<svg width="120" height="110"></svg>',short)
+            ) + '</main></body></html>',encoding='utf-8')
+            before=source.read_bytes()
+            p=subprocess.run([str(NODE),str(SCRIPT),'--input',str(source),'--audit-only','--slides','1,2,3',
+                              '--node-modules',str(MODULES),'--browser',str(BROWSER)],
+                             capture_output=True,text=True,encoding='utf-8',timeout=45)
+            self.assertEqual(0,p.returncode,p.stdout+p.stderr)
+            data=json.loads(p.stdout)
+            self.assertEqual([1,2,3],data['auditedSlides'])
+            self.assertEqual([(1,'right')],[(w['slide'],w['shorterColumn']) for w in data['layoutWarnings']
+                                            if w['code']=='uneven_text_columns'])
+            self.assertEqual(before,source.read_bytes())
 
     def test_merged_table_is_explicitly_reported_for_manual_ppt_review(self):
         with tempfile.TemporaryDirectory() as temp:

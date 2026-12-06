@@ -4,7 +4,23 @@
 
 처음이라면 **[사용자 안내서](docs/Company-Agent-사용자-안내서.html)**를 여세요. 설치, 기억과 지식의 차이, 개인 스킬, 학습 내역, Claude Code 명령어와 단축키를 한 파일에서 볼 수 있습니다. 인터넷 없이 읽을 수 있으며 Noto Sans KR을 포함합니다.
 
-기본 하네스는 **1.5.2**, 개별 스킬의 최신 갱신은 **2026-11-29 배포**입니다. [이번 변경 사항](docs/releases/individual-skills-20261129.md)과 [Claude Code 검증 결과](docs/INDIVIDUAL_SKILL_VALIDATION_20261129.md)를 확인하세요. 설치 파일은 [GitHub Releases](https://github.com/bongG-moon/claude_base_repo/releases)에서 받을 수 있습니다.
+## 하네스 없이 시작하기
+
+[개별 스킬 설치 안내](skills_zip/등록_설치_안내.html)에서 필요한 ZIP만 골라 설치합니다. 한 스킬의 결과를 다른 스킬에 전달할 때는 이미 나온 요약이나 파일 위치만 사용합니다. 전체 묶음 설치, 공통 서버, 상시 후크가 필요하지 않습니다.
+
+| 하고 싶은 일 | 독립 스킬 | 요청 예시 |
+| --- | --- | --- |
+| 내 업무 지도 | `work-context-catalog` | 전체 Claude Code 기록에서 내가 하는 업무와 기억할 선호, 업무 기준을 찾아줘. |
+| 업무 방식 점검 | `workflow-review` | 지금 대화에서 자주 다시 읽은 자료와 스킬별 부하를 점검하고 개선 방법을 알려줘. |
+| 선호 기억 | `work-context-catalog` | 보고할 때 결론부터 쓰는 걸 이 프로젝트에 기억해줘. |
+| 업무 기준과 출처 관리 | `work-context-catalog` | 수율 기준이 바뀌었는데 관련된 지식 중 다시 볼 항목을 찾아줘. |
+| 스킬과 도구 제작 | `asset-factory` | 방금 성공한 집계 절차에서 날짜만 바꿔 쓸 수 있도록 만들어줘. |
+
+`/work-context-catalog` 하나로 업무 지도, 개인 선호와 업무 기준을 관리합니다. 저장하거나 조회할 때는 관련 노트만 확인합니다. 예전 개별 스킬의 저장 폴더와 내용은 유지하며 따로 설치할 필요가 없습니다.
+
+어느 작업 폴더에서나 사용하려면 개인 범위에 설치합니다. 업무 지도를 요청하면 현재 Claude Code 프로필에 남은 대화를 읽고 사용자 홈의 `work-context-catalog/outputs` 아래에 개인용 결과를 만듭니다. `/workflow-review`는 진행 중인 대화가 기본입니다. 점검만으로 개인 기억, 지식이나 스킬을 변경하지 않습니다.
+
+**2026년 12월 6일 배포본**은 [스킬 가이드 HTML](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261206/Claude-Code-Skills-Guide.html)과 [가이드가 포함된 전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261206/individual-skills-1.5.2-20261206.zip)으로 받을 수 있습니다. 전체 ZIP은 압축을 풀고 가이드를 열면 필요한 파일을 선택할 수 있습니다. [변경 사항](docs/releases/individual-skills-20261206.md)과 [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v1.5.2-skills-20261206)도 확인하세요. 기본 하네스는 **1.5.2**를 유지합니다.
 
 ## 기본 하네스와 개별 스킬
 
@@ -19,7 +35,7 @@
 
 개별 기능은 **[개별 스킬 설치 안내](skills_zip/등록_설치_안내.html)**에서 선택합니다. ZIP 하나로 사용할 수 있고 Company Harness 설치가 필요하지 않습니다. 해당 기능이 요구하는 Python 패키지나 업무 시스템 권한은 각 안내에 명시합니다. 설치했다고 실제 업무 연결까지 검증된 것은 아닙니다.
 
-발표 제작은 `presentation`과 `huashu-presentation` 중 선택합니다. 둘 다 HTML에서 한 장씩 넘기는 발표가 기본입니다. `presentation`은 문구와 도형 묶음 편집, `huashu-presentation`은 Huashu의 발표 제작 방식과 원본 변환 엔진을 제공합니다. 프로그램 병목 측정(`fast-anything`), 스킬 검색(`find-skills`), 내 업무 방식 점검(`workflow-review`)도 개별 ZIP으로 제공합니다. `workflow-review`를 설치하면 작업 중에 “이 세션에서 자료를 중복해서 읽었는지 점검해줘”라고 요청할 수 있습니다.
+발표 제작은 `presentation`과 `huashu-presentation` 중 선택합니다. 둘 다 HTML에서 한 장씩 넘기는 발표가 기본입니다. `presentation`은 문구와 도형 묶음 편집, `huashu-presentation`은 Huashu의 발표 제작 방식과 원본 변환 엔진을 제공합니다. 프로그램 병목 측정(`fast-anything`)과 내 업무 방식 점검(`workflow-review`)도 개별 ZIP으로 제공합니다. 사내 스킬을 찾을 때는 현재 사용할 수 있는 목록을 먼저 확인하고, 필요하면 연결된 P&T AI SQUARE MCP에서 검색합니다. `workflow-review`를 설치하면 작업 중에 “이 세션에서 자료를 중복해서 읽었는지 점검해줘”라고 요청할 수 있습니다.
 
 기본 하네스에는 `company-agent`, `personal-memory`, `personal-knowledge`, `self-learning`, 개인 절차 저장용 `asset-factory`만 들어갑니다. 기본 `asset-factory`는 기존 업무를 개인 스킬로 저장하고 수정하는 역할입니다. 도구나 MCP를 제작하려면 개별 배포의 `asset-factory`를 사용합니다. 이름이 겹치면 선택한 출처를 유지합니다.
 

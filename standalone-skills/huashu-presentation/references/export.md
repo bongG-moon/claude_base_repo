@@ -16,6 +16,8 @@ python -X utf8 -B "<SKILL>/scripts/export_pptx.py" --check --browser "기존 브
 
 새로 작성한 신뢰할 수 있는 로컬 HTML만 입력한다. 참고 HTML의 동작을 그대로 실행하는 도구가 아니다. 자원은 각 입력 HTML의 폴더 안에 두며 원격 CSS, 글꼴, 이미지와 스크립트는 사용하지 않는다. 로컬 이미지의 경로는 HTML 기준 상대 경로로 작성한다. 원본 엔진이 내보내지 못하는 data URI 이미지는 명시적으로 거절한다.
 
+기본 변환은 장 안의 스크립트를 끈다. canvas는 정적 SVG나 이미지로 바꾼다. 직접 작성하고 코드를 검토한 로컬 원본에서만 동적 그림이 꼭 필요할 때 `--trusted-scripts`를 지정할 수 있다. 출처가 불분명한 파일이나 참고 HTML에는 사용하지 않고 오류 복구를 위해 자동으로 켜지 않는다. 이 옵션도 원격 통신 차단을 유지하며 발표 모음 화면에는 적용되지 않는다.
+
 ```powershell
 python -X utf8 -B "<SKILL>/scripts/export_pptx.py" --source "발표자료/slides/01.html" --source "발표자료/slides/02.html" --output "발표자료/발표본.pptx" --font "Malgun Gothic" --browser "기존 브라우저 실행 파일"
 ```

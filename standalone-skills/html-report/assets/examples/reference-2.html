@@ -1,6 +1,7 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &#x27;none&#x27;; img-src data:; font-src &#x27;self&#x27; file: data:; style-src &#x27;unsafe-inline&#x27;; script-src &#x27;sha256-kR+Vi2R55Kkn6/sJTWrRLRSI6WtL10cjfLI8HwZJc6s=&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;"><title>교육 신청 현황과 확인이 필요한 기록</title><style>
-/* Bundled font license: Noto Sans KR
-Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &#x27;none&#x27;; img-src data:; font-src &#x27;self&#x27; file: data:; style-src &#x27;unsafe-inline&#x27;; script-src &#x27;sha256-jETk2cx9Nu5fO1BmztlzitM4Ze240PoUnlYVIKzDPmI=&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;"><title>교육 신청 현황과 확인이 필요한 기록</title><style>
+/* Bundled font license: Pretendard
+Copyright (c) 2021, Kil Hyung-jin (https://github.com/orioncactus/pretendard),
+with Reserved Font Name Pretendard.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -94,7 +95,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 */
-@font-face{font-family:"Noto Sans KR";font-style:normal;font-weight:100 900;font-display:swap;src:url("../fonts/NotoSansKR-Variable.woff2") format("woff2")}
+@font-face{font-family:"Pretendard";font-style:normal;font-weight:100 900;font-display:swap;src:url("../fonts/PretendardVariable.woff2") format("woff2")}
 :root{color-scheme:light;--bg:#f5f6f8;--paper:#fff;--ink:#172132;--muted:#526075;--accent:#315da8;--line:#dce1e9;--radius:14px}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 'Malgun Gothic','Segoe UI',sans-serif}
 header,main,footer{max-width:1150px;margin:auto;padding:24px}header{padding-top:48px}h1{font-size:clamp(30px,5vw,52px);line-height:1.2;margin:0 0 16px}
@@ -482,7 +483,9 @@ body[data-style] .legend{font-size:12px;gap:8px 16px;line-height:1.5}
 
 .report-data-table{min-width:0;margin:24px 0;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden}
 .report-data-table [hidden]{display:none!important}
-.report-data-table .table-wrap{margin:0;max-height:560px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.report-data-table .table-wrap{margin:0;max-height:clamp(220px,60vh,560px);overscroll-behavior:contain;scrollbar-gutter:stable}
+.report-data-table :is(.table-tools,.table-status,.table-wrap,thead th){backdrop-filter:none;-webkit-backdrop-filter:none}
+.report-data-table .table-conditions{margin:0;flex-basis:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;font-size:14px;line-height:1.5;color:var(--ink)}
 .report-data-table table{border-collapse:separate;border-spacing:0;margin:0}
 .report-data-table thead th{position:sticky;top:0;z-index:1;background:var(--paper);box-shadow:0 1px var(--line);color:var(--ink)}
 .report-data-table :is(td,th){min-width:7rem;max-width:28rem;padding:10px 14px;font-size:14px;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line;line-height:1.5}
@@ -516,7 +519,7 @@ body[data-style][data-reference-style] .report-data-table tbody tr:nth-child(eve
 body[data-style][data-reference-style] .report-data-table .table-sort{color:inherit;font-size:inherit;font-weight:var(--table-head-weight,700);text-align:var(--table-align,left);padding:0}
 body[data-style][data-reference-style] .report-data-table td.numeric{text-align:var(--table-align,right)}
 .report-data-table :is(button,input,select):focus-visible{outline:3px solid var(--accent);outline-offset:2px}.report-data-table .table-no-match{text-align:center;padding:36px 16px;color:var(--muted)}
-@media(max-width:760px){.table-tools,.table-footer{align-items:flex-start;padding:12px;gap:10px}.table-search-group{flex-basis:100%}.report-data-table input[type=search]{width:100%;flex-basis:100%;font-size:16px}.table-actions{width:100%}.table-actions button{flex:1}.table-footer{flex-direction:column}.report-data-table :is(td,th){padding:10px 12px}.table-pages{width:100%;justify-content:space-between}}
+@media(max-width:760px){.table-tools,.table-footer{align-items:flex-start;padding:12px;gap:10px}.table-search-group{flex-basis:100%}.report-data-table input[type=search]{width:100%;flex-basis:100%;font-size:16px}.table-actions{width:100%}.table-actions button{flex:1 0 auto;white-space:nowrap}.table-footer{flex-direction:column}.report-data-table :is(td,th){padding:10px 12px}.table-pages{width:100%;justify-content:space-between}}
 @media print{.report-data-table{overflow:visible;border-color:#bbb;break-inside:auto}.report-data-table .table-wrap{overflow:visible;max-height:none}.report-data-table table{min-width:0;width:100%;table-layout:fixed}.report-data-table thead{display:table-header-group}.report-data-table thead th{position:static}.report-data-table :is(td,th){min-width:0;max-width:none;font-size:10px;padding:6px}.table-tools,.table-pages,.table-column-panel,.table-scope-hint{display:none!important}.table-footer{padding:6px}.report-data-table .table-sort{padding:0;min-height:0;font-size:inherit}.table-sort-indicator{display:none}}
 
 
@@ -723,7 +726,8 @@ document.querySelectorAll('[data-report-table="interactive"]').forEach((root,tab
  const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
  const button=(text,action,cls)=>{const el=make('button',text,cls);el.type='button';el.addEventListener('click',action);return el};
  const tools=make('div','','table-tools'),actions=make('div','','table-actions'),footer=make('div','','table-footer'),count=make('p','','table-count');count.setAttribute('aria-live','polite');
- const status=make('div','','table-status'),scope=make('span','현재 조건 CSV: 검색 결과 전체 행과 표시한 열','table-scope-hint');status.append(count,scope);
+ const status=make('div','','table-status'),scope=make('span','현재 조건 CSV: 검색 결과 전체 행과 표시한 열','table-scope-hint');
+ const conditions=make('p','','table-conditions');status.append(count,scope,conditions);
  const visibleColumns=()=>headers.map((_,i)=>i).filter(i=>!state.hiddenColumns.has(i));
  const columnPanel=make('div','','table-column-panel');columnPanel.id='report-table-columns-'+tableIndex;columnPanel.hidden=true;
  const columnButton=button('표시 열',()=>{columnPanel.hidden=!columnPanel.hidden;columnButton.setAttribute('aria-expanded',String(!columnPanel.hidden))},'table-columns-toggle');
@@ -746,6 +750,13 @@ document.querySelectorAll('[data-report-table="interactive"]').forEach((root,tab
    columnButton.textContent='표시 열 '+selectedColumns.length+'/'+headers.length;
    if(!found.length){const tr=make('tr'),td=make('td','조건에 맞는 데이터가 없습니다. 검색어나 필터를 바꾸어 주세요.','table-no-match');td.colSpan=selectedColumns.length;tr.append(td);body.append(tr)}
    count.textContent='전체 '+rows.length.toLocaleString('ko-KR')+'건 중 '+found.length.toLocaleString('ko-KR')+'건'+(found.length?' / '+(printing?'인쇄: 검색 결과 전체':(state.page*state.size+1)+'–'+Math.min(found.length,(state.page+1)*state.size)+'건 표시'):'')+' / '+selectedColumns.length+'개 열'+(state.sortColumn>=0?' / '+headers[state.sortColumn]+(state.direction===1?' 오름차순':' 내림차순'):'');
+   const filters=[];
+   if(state.query.trim())filters.push('전체 열 검색 “'+state.query+'”');
+   if(state.filterColumn>=0&&state.filterValue!==null){
+     const col=state.filterColumn;
+     filters.push(headers[col]+(state.hiddenColumns.has(col)?' (숨긴 열)':'')+' = '+(state.filterValue||'(빈 값)'));
+   }
+   conditions.hidden=!filters.length;conditions.textContent=filters.join(' / ');
    previous.disabled=state.page===0;next.disabled=state.page>=totalPages-1;pageLabel.textContent=(state.page+1)+' / '+totalPages;pages.hidden=rows.length<=25;currentDownload.disabled=!found.length;
    reset.disabled=!state.query&&state.filterColumn<0&&state.sortColumn<0&&!state.hiddenColumns.size;
    root.querySelector('.table-wrap').scrollTop=0;
@@ -758,7 +769,9 @@ document.querySelectorAll('[data-report-table="interactive"]').forEach((root,tab
  const reset=button('초기화',()=>{state.query='';state.filterColumn=-1;state.filterValue=null;state.sortColumn=-1;state.page=0;state.hiddenColumns.clear();search.value='';filterColumn.value='-1';filterValue.hidden=true;headerCells.forEach(c=>c.removeAttribute('aria-sort'));headerCells.forEach(c=>{const indicator=c.querySelector('.table-sort-indicator');if(indicator)indicator.textContent='↕'});draw()});
  actions.append(columnButton,reset,currentDownload,allDownload);
  {
-   const group=make('div','','table-search-group');search=make('input');search.type='search';search.placeholder='표 안에서 검색';search.setAttribute('aria-label','표 안에서 검색');search.addEventListener('input',()=>{state.query=search.value;state.page=0;draw()});
+   const group=make('div','','table-search-group');search=make('input');search.type='search';search.placeholder='표 안에서 검색';search.setAttribute('aria-label','표 안에서 검색');
+   const applySearch=()=>{if(state.query===search.value)return;state.query=search.value;state.page=0;draw()};
+   search.addEventListener('input',event=>{if(!event.isComposing)applySearch()});search.addEventListener('compositionend',applySearch);
    filterColumn=make('select');filterColumn.setAttribute('aria-label','필터 열 선택');let option=make('option','필터 열 선택');option.value='-1';filterColumn.append(option);
    headers.forEach((h,i)=>{const values=new Set(rows.map(r=>r.values[i]));if(reportTableCanFilter(values,rows.length)){const o=make('option',h);o.value=String(i);filterColumn.append(o)}});
    filterValue=make('select');filterValue.setAttribute('aria-label','필터 값 선택');filterValue.hidden=true;

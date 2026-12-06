@@ -14,7 +14,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS = ('oracle-query', 'datalake-query', 'ehub-query', 'data-query-demo')
+SKILLS = ('oracle-query', 'datalake-query', 'ehub-query')
 MANIFEST = 'query-runtime-source.json'
 
 

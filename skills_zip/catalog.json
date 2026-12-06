@@ -28,30 +28,16 @@
     {
       "slug": "asset-factory",
       "file": "asset-factory.zip",
-      "name": "스킬과 도구 제작 도우미",
-      "description": "개인 스킬, Python 스크립트, 표준 tools.py MCP를 만들고 수정합니다. 현재 연결된 도구와 기본 스킬 폴더를 활용하며 등록, 배포는 별도입니다.",
+      "name": "반복 업무를 스킬이나 도구로 만들기",
+      "description": "반복 업무를 스킬로 만들거나 수정합니다. 파일 처리와 계산은 Python으로 구현하고, 여러 AI 프로그램에서 같은 기능을 호출할 때는 MCP 도구를 만듭니다.",
       "packageId": "asset-factory",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "asset-factory",
-      "sha256": "f6b1d1121edcbfc9d81d91f278f48198ab15f833cd2a8c406f523561952737e8",
-      "size": 42310,
+      "sha256": "fb53c945ef95a0b6c36658394b6136d7b496e641b2cbb7d54ec8a104e2ebb2cb",
+      "size": 42970,
       "files": 24
-    },
-    {
-      "slug": "data-query-demo",
-      "file": "data-query-demo.zip",
-      "name": "데이터 조회 연습",
-      "description": "계정 없이 가상 데이터로 쿼리 등록과 시험 조회, 새 조회와 이전 결과 구분, Python 연속 조회를 연습합니다. 운영 접속 없이 같은 처리 흐름을 확인합니다.",
-      "packageId": "data-query-demo",
-      "runtimeRequired": false,
-      "type": "Skill",
-      "legacyAlias": false,
-      "installName": "data-query-demo",
-      "sha256": "454e2ac403b331f54c2a90472880405fbc1696f8d194a608d31ba36a97fdf714",
-      "size": 125108,
-      "files": 32
     },
     {
       "slug": "datalake-query",
@@ -105,8 +91,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "fast-anything",
-      "sha256": "5fa144b63910e9ffc0dc85326908d639a4cd57e5c0afec44f7bd17797ad47762",
-      "size": 29495,
+      "sha256": "dc526a7885f6676313e79d681d68b20be6ac047a4c4d3ed7197f0ff89155df62",
+      "size": 30414,
       "files": 15
     },
     {
@@ -124,31 +110,17 @@
       "files": 11
     },
     {
-      "slug": "find-skills",
-      "file": "find-skills.zip",
-      "name": "필요한 스킬 찾기",
-      "description": "프로젝트에 설치된 Claude Code 스킬을 확인하거나 공개 후보를 찾아 용도와 출처를 보여줍니다. 설치를 요청하면 지정한 스킬을 프로젝트에 추가합니다.",
-      "packageId": "find-skills",
-      "runtimeRequired": false,
-      "type": "Skill",
-      "legacyAlias": false,
-      "installName": "find-skills",
-      "sha256": "4ae3261390b8d6e9912dbcdb7b15ad50e53771282f588844ae769cd17aabc2a5",
-      "size": 26314,
-      "files": 13
-    },
-    {
       "slug": "html-report",
       "file": "html-report.zip",
       "name": "오프라인 HTML 업무 보고서",
-      "description": "정리한 내용을 HTML 보고서로 만듭니다. 갤러리의 10가지 디자인과 3가지 구성에서 글꼴과 조건을 고릅니다. 선택한 양식으로 표 검색, 정렬, 다운로드와 차트 툴팁을 제공하고 제목, 본문, 표와 축의 크기를 구분합니다.",
+      "description": "데이터나 텍스트를 브라우저에서 볼 수 있는 HTML 보고서로 만듭니다. 표를 검색하고 정렬하거나 CSV로 내려받을 수 있고, 차트에 마우스를 올리면 값이 표시됩니다.",
       "packageId": "html-report",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "html-report",
-      "sha256": "5a02cc348208692749f13b68114681844c4ce3ae61dbde4b0ff74f908b2eafc9",
-      "size": 6610777,
+      "sha256": "d91cdac0c6930bcfe5f82f6c1da7bcb9ccbc8e9e27bc08ff503b9629429c1cb0",
+      "size": 6614662,
       "files": 78
     },
     {
@@ -161,8 +133,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "huashu-presentation",
-      "sha256": "1c8d94d55d8c1ea033027d8cc0b30829863248a80aabbda2c433b0e4eaf3371d",
-      "size": 112007,
+      "sha256": "624cf85a013d51cb04d332619088bf737e276035951b2dce832b65fb46e253f2",
+      "size": 114239,
       "files": 25
     },
     {
@@ -194,34 +166,6 @@
       "files": 32
     },
     {
-      "slug": "personal-knowledge",
-      "file": "personal-knowledge.zip",
-      "name": "개인 업무 지식 관리",
-      "description": "업무 용어, 지표, 표 관계를 출처와 적용 범위가 있는 Markdown 지식으로 저장, 조회합니다. 회사 원본은 보존합니다.",
-      "packageId": "personal-knowledge",
-      "runtimeRequired": false,
-      "type": "Skill",
-      "legacyAlias": false,
-      "installName": "personal-knowledge",
-      "sha256": "a2ba3b4914529186abc00f402a2b9fcb8c416e67cffce6063496ae371c3a22e8",
-      "size": 25513,
-      "files": 11
-    },
-    {
-      "slug": "personal-memory",
-      "file": "personal-memory.zip",
-      "name": "개인 선호와 업무 기억 관리",
-      "description": "개인 선호, 업무 맥락을 범위를 선택해 Markdown 파일로 저장하고 조회하거나 수정합니다. 자동 학습, 대화 주입은 포함하지 않습니다.",
-      "packageId": "personal-memory",
-      "runtimeRequired": false,
-      "type": "Skill",
-      "legacyAlias": false,
-      "installName": "personal-memory",
-      "sha256": "f7038e07d08feccbf6e4735171b474e8ac7bc83a0c84dbacbc7ce81353c78587",
-      "size": 25606,
-      "files": 11
-    },
-    {
       "slug": "presentation",
       "file": "presentation.zip",
       "name": "편집 가능한 HTML 발표자료",
@@ -231,8 +175,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "presentation",
-      "sha256": "ec977614a1ef1d868f9e293c2ca9c66ca0b0ce0c712ba40b9174a572563214be",
-      "size": 3426161,
+      "sha256": "7a7ad22b703c847997e0cd7b7323446507250d3bce5925a484d61a854ee1ad4f",
+      "size": 3443936,
       "files": 77
     },
     {
@@ -245,8 +189,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "web-api-discovery",
-      "sha256": "0f974dc03b5fb0996cb16639c6ace55a9dd96111a45bc921ef480d05f1ae9e5c",
-      "size": 33976,
+      "sha256": "63d6ee17d23674387305a6854170dc79a1d9cf6a2f7039ce68e10fdbbce39208",
+      "size": 34032,
       "files": 12
     },
     {
@@ -259,8 +203,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "web-interface",
-      "sha256": "edc2cb441503cd3a043446220e8658cc49c6f00661b9d964320ae94177a890b3",
-      "size": 29196,
+      "sha256": "ff3e51afe2e1d34ec1278d8d80b4396cf00bc765da686ca76225a2c2cdad0756",
+      "size": 29778,
       "files": 11
     },
     {
@@ -273,37 +217,37 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "website-rebuild",
-      "sha256": "030b4c4ee6a37c5ccedf01da4faa56f07abdb5b1c863e7a2a0b301123abc1965",
-      "size": 34684,
+      "sha256": "7d329bee7506ab922aea34d508036c882c227c680d1bf5b537b98c7ecfc2d4e3",
+      "size": 34965,
       "files": 14
     },
     {
       "slug": "work-context-catalog",
       "file": "work-context-catalog.zip",
-      "name": "AI 업무 기록 정리",
-      "description": "Claude Code와 Codex의 세션에 Tool 응답, Skill과 업무 Markdown을 연결합니다. 분기가 있는 업무 흐름, 용어, 판단 기준과 산출물을 근거와 함께 HTML과 Markdown으로 정리합니다.",
+      "name": "내 업무 지도 만들기",
+      "description": "Claude Code 사용 기록을 업무별로 분류하고 전체 세션의 업무 흐름과 사용 도구를 지도로 정리합니다. 개인 기억과 업무 지식 후보를 추출하거나 개인 선호, 업무 용어와 지표 정의를 저장, 조회, 정정, 점검할 때 사용합니다. 현재 대화의 효율 점검은 workflow-review의 역할입니다.",
       "packageId": "work-context-catalog",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "work-context-catalog",
-      "sha256": "dddeb5085fed5d87beddcb0c058dffcc0d2e1b7cc9783393ed17a708d5ff5b92",
-      "size": 5477211,
-      "files": 25
+      "sha256": "e4fe6820328eb1e0183b576f167585185c61190b6e5c2a6fea0ec5055648ebc4",
+      "size": 5498661,
+      "files": 32
     },
     {
       "slug": "workflow-review",
       "file": "workflow-review.zip",
       "name": "내 업무 방식 점검",
-      "description": "Claude Code에서 업무 방식이나 토큰 낭비를 점검해 달라고 요청할 때 현재 대화의 중복 읽기와 큰 도구 응답을 확인합니다. 프로젝트 범위를 요청하면 반복해서 성공한 절차를 찾아 재사용 방법을 제안합니다.",
+      "description": "Claude Code에서 현재 대화의 활용 방식과 스킬별 부하를 점검합니다. 반복 오류, 중복 읽기와 큰 응답을 찾아 개선안을 제안하고, 지정한 이전 대화와 비교할 수 있습니다.",
       "packageId": "workflow-review",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "workflow-review",
-      "sha256": "72486098a6da772c6abeb9b98310a285da6e4760e6bc99f374b65ccad94ab643",
-      "size": 35242,
-      "files": 13
+      "sha256": "b151d74ece656d23c1dec06ef0d060c3d0d0bc477ae48a4647cee5ced00dde03",
+      "size": 42059,
+      "files": 14
     },
     {
       "slug": "manufacturing-oracle-mcp",
@@ -360,6 +304,16 @@
       "reason": "기본 하네스의 개인 기억, 지식, 학습과 스킬 재사용을 조율합니다. harness-core의 지침을 사용하며 개별 ZIP은 만들지 않습니다."
     },
     {
+      "slug": "personal-knowledge",
+      "name": "개인 업무 지식 관리",
+      "reason": "기본 하네스에서 쓰는 내부 기능입니다. 개별판의 업무 용어와 기준 관리는 내 업무 지도 만들기(work-context-catalog)에 통합했습니다."
+    },
+    {
+      "slug": "personal-memory",
+      "name": "개인 선호와 업무 기억 관리",
+      "reason": "기본 하네스에서 쓰는 내부 기능입니다. 개별판의 개인 선호 저장과 조회는 내 업무 지도 만들기(work-context-catalog)에 통합했습니다."
+    },
+    {
       "slug": "project-harness",
       "name": "프로젝트 업무 하네스 제작",
       "reason": "기존 프로젝트 하네스 제작 소스를 유지보수용으로 보존합니다. 기본 하네스에 설치하지 않으며 개별 ZIP도 만들지 않습니다."
@@ -371,28 +325,24 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "d22e1ae0cc31de949ac60cc42e5090e291268a92d2118de65e703d0ea694c3e8",
-    "asset-factory.zip": "f6b1d1121edcbfc9d81d91f278f48198ab15f833cd2a8c406f523561952737e8",
-    "data-query-demo.zip": "454e2ac403b331f54c2a90472880405fbc1696f8d194a608d31ba36a97fdf714",
+    "SHA256SUMS.txt": "8dae6c778700b14912d384cf0a5e9faa5be4feedfcaeb1dc30fd75d353c247ce",
+    "asset-factory.zip": "fb53c945ef95a0b6c36658394b6136d7b496e641b2cbb7d54ec8a104e2ebb2cb",
     "datalake-query.zip": "6edf8e0aa6d0782d2bc833582e54332cb59876527d948fdbf669a2d7844c4a8c",
     "ehub-query.zip": "14f6232363203800a812508af7a9b88eb8636acbd4615bd9b5894534d97cd9bb",
     "excel-to-pipeline.zip": "5b9cbb3fa2067d51776453eb64ea7ba1ac51586064793726fa70586d52b38004",
-    "fast-anything.zip": "5fa144b63910e9ffc0dc85326908d639a4cd57e5c0afec44f7bd17797ad47762",
+    "fast-anything.zip": "dc526a7885f6676313e79d681d68b20be6ac047a4c4d3ed7197f0ff89155df62",
     "file-organizer.zip": "bfec1af773b36fa5265fdef2188a2d7199e823c238d9899e3058256286d464ea",
-    "find-skills.zip": "4ae3261390b8d6e9912dbcdb7b15ad50e53771282f588844ae769cd17aabc2a5",
-    "html-report.zip": "5a02cc348208692749f13b68114681844c4ce3ae61dbde4b0ff74f908b2eafc9",
-    "huashu-presentation.zip": "1c8d94d55d8c1ea033027d8cc0b30829863248a80aabbda2c433b0e4eaf3371d",
+    "html-report.zip": "d91cdac0c6930bcfe5f82f6c1da7bcb9ccbc8e9e27bc08ff503b9629429c1cb0",
+    "huashu-presentation.zip": "624cf85a013d51cb04d332619088bf737e276035951b2dce832b65fb46e253f2",
     "karpathy-guidelines.zip": "37934e98bb7eeb4f33c7f217ff100453b78fd9a60aa4e2de5e83de6c398af648",
     "manufacturing-oracle-mcp-0.1.1-20261130.zip": "371f90c5088e4ea0da670754369963238307c32dcc5811ea9a0f86898b7810d0",
     "oracle-query.zip": "100192be6bddc004999fcff43c1e19d48d9eeab61b5663d7c2f72a3d76fb28f8",
-    "personal-knowledge.zip": "a2ba3b4914529186abc00f402a2b9fcb8c416e67cffce6063496ae371c3a22e8",
-    "personal-memory.zip": "f7038e07d08feccbf6e4735171b474e8ac7bc83a0c84dbacbc7ce81353c78587",
-    "presentation.zip": "ec977614a1ef1d868f9e293c2ca9c66ca0b0ce0c712ba40b9174a572563214be",
-    "web-api-discovery.zip": "0f974dc03b5fb0996cb16639c6ace55a9dd96111a45bc921ef480d05f1ae9e5c",
-    "web-interface.zip": "edc2cb441503cd3a043446220e8658cc49c6f00661b9d964320ae94177a890b3",
-    "website-rebuild.zip": "030b4c4ee6a37c5ccedf01da4faa56f07abdb5b1c863e7a2a0b301123abc1965",
-    "work-context-catalog.zip": "dddeb5085fed5d87beddcb0c058dffcc0d2e1b7cc9783393ed17a708d5ff5b92",
-    "workflow-review.zip": "72486098a6da772c6abeb9b98310a285da6e4760e6bc99f374b65ccad94ab643",
-    "등록_설치_안내.html": "462d89bf49403f4673458a680a4e2c34d1c0760242abbbf618430f56a9ccea68"
+    "presentation.zip": "7a7ad22b703c847997e0cd7b7323446507250d3bce5925a484d61a854ee1ad4f",
+    "web-api-discovery.zip": "63d6ee17d23674387305a6854170dc79a1d9cf6a2f7039ce68e10fdbbce39208",
+    "web-interface.zip": "ff3e51afe2e1d34ec1278d8d80b4396cf00bc765da686ca76225a2c2cdad0756",
+    "website-rebuild.zip": "7d329bee7506ab922aea34d508036c882c227c680d1bf5b537b98c7ecfc2d4e3",
+    "work-context-catalog.zip": "e4fe6820328eb1e0183b576f167585185c61190b6e5c2a6fea0ec5055648ebc4",
+    "workflow-review.zip": "b151d74ece656d23c1dec06ef0d060c3d0d0bc477ae48a4647cee5ced00dde03",
+    "등록_설치_안내.html": "30272b03be1fb1486d99450179ea703a20c52d31c17ae620bfe1b9566d8a5241"
   }
 }

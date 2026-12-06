@@ -55519,6 +55519,12 @@
       throw new Error('No font buffers provided to convert.');
     }
 
+    // A complete TrueType font can be wrapped directly. Rebuilding it here
+    // can drop OpenType tables used for shaping and positioning.
+    if (subsets.length === 1 && subsets[0].type === 'ttf') {
+      return main_esmExports.ttf2eot(subsets[0].buffer);
+    }
+
     const hasWoff2 = subsets.some((s) => s.type === 'woff2');
     if (hasWoff2 && !isWoff2Inited) {
       const defaultWasmUrl = typeof window !== 'undefined' ? woff2WasmBase64 : undefined;
@@ -55590,8 +55596,8 @@
 
   const START_RID = 201314;
 
-  const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
-  const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const P_NS$1 = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+  const R_NS$1 = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
   const RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
@@ -55695,12 +55701,12 @@
       let embeddedFontLst = presentation.getElementsByTagName('p:embeddedFontLst')[0];
 
       if (!embeddedFontLst) {
-        embeddedFontLst = doc.createElementNS(P_NS, 'p:embeddedFontLst');
+        embeddedFontLst = doc.createElementNS(P_NS$1, 'p:embeddedFontLst');
 
         // Insert before defaultTextStyle or at end
         const defaultTextStyle =
           presentation.getElementsByTagName('p:defaultTextStyle')[0] ||
-          presentation.getElementsByTagNameNS(P_NS, 'defaultTextStyle')[0];
+          presentation.getElementsByTagNameNS(P_NS$1, 'defaultTextStyle')[0];
         if (defaultTextStyle) {
           presentation.insertBefore(embeddedFontLst, defaultTextStyle);
         } else {
@@ -55724,7 +55730,7 @@
 
       byName.forEach((variants, name) => {
         const alreadyDeclared =
-          Array.from(embeddedFontLst.getElementsByTagNameNS(P_NS, 'font')).find(
+          Array.from(embeddedFontLst.getElementsByTagNameNS(P_NS$1, 'font')).find(
             (node) => node.getAttribute('typeface') === name
           ) ||
           Array.from(embeddedFontLst.getElementsByTagName('p:font')).find(
@@ -55732,16 +55738,16 @@
           );
         if (alreadyDeclared) return;
 
-        const embedFont = doc.createElementNS(P_NS, 'p:embeddedFont');
-        const fontNode = doc.createElementNS(P_NS, 'p:font');
+        const embedFont = doc.createElementNS(P_NS$1, 'p:embeddedFont');
+        const fontNode = doc.createElementNS(P_NS$1, 'p:font');
         fontNode.setAttribute('typeface', name);
         embedFont.appendChild(fontNode);
 
         for (const variantName of variantOrder) {
           const font = variants.find((v) => (v.variant || 'regular') === variantName);
           if (font) {
-            const el = doc.createElementNS(P_NS, 'p:' + variantName);
-            el.setAttributeNS(R_NS, 'r:id', 'rId' + font.rid);
+            const el = doc.createElementNS(P_NS$1, 'p:' + variantName);
+            el.setAttributeNS(R_NS$1, 'r:id', 'rId' + font.rid);
             embedFont.appendChild(el);
           }
         }
@@ -56903,7 +56909,7 @@
   function getTransitionXml(transitionData) {
     if (!transitionData) return '';
 
-    const { name, dir, orient, pattern, spokes, dur } = transitionData;
+    const { name, dur } = transitionData;
     const def = TRANSITION_DEF[name];
     if (!def) return '';
 
@@ -57065,7 +57071,11 @@
           mutated = true;
         }
 
-        if (restoreCharSpacing(doc)) {
+        if (restoreTextSpacing(doc)) {
+          mutated = true;
+        }
+
+        if (options.lang && applyLanguage(doc, options.lang)) {
           mutated = true;
         }
 
@@ -57195,26 +57205,39 @@
     return mutated;
   }
 
-  function restoreCharSpacing(doc) {
+  function restoreTextSpacing(doc) {
     let mutated = false;
-    const elements = Array.from(doc.getElementsByTagName('*'));
-    const typefaceElements = elements.filter(
-      (n) => n.hasAttribute('typeface') && n.getAttribute('typeface').includes('__spc_')
-    );
-
-    for (const el of typefaceElements) {
+    for (const el of Array.from(doc.getElementsByTagName('*'))) {
       const typeface = el.getAttribute('typeface');
-      const parts = typeface.split('__spc_');
-      el.setAttribute('typeface', parts[0]);
+      if (!typeface || (!typeface.includes('__kern_') && !typeface.includes('__spc_'))) continue;
+      const match = typeface.match(/^(.*?)(?:__kern_(0|400000))?(?:__spc_(-?\d+))?$/);
+      if (!match) continue;
+      const [, family, kern, spacing] = match;
+      if (kern === undefined && spacing === undefined) continue;
+      el.setAttribute('typeface', family);
       mutated = true;
 
-      // Find the parent rPr or defRPr or endParaRPr to set 'spc'
-      let parent = el.parentNode;
-      if (parent && (parent.localName === 'rPr' || parent.localName === 'defRPr' || parent.localName === 'endParaRPr')) {
-        const spcVal = parts[1];
-        if (parent.getAttribute('spc') !== spcVal) {
-          parent.setAttribute('spc', spcVal);
-        }
+      const parent = el.parentNode;
+      if (parent && ['rPr', 'defRPr', 'endParaRPr'].includes(parent.localName)) {
+        if (kern !== undefined) parent.setAttribute('kern', kern);
+        if (spacing !== undefined) parent.setAttribute('spc', spacing);
+      }
+    }
+    return mutated;
+  }
+
+  // PptxGenJS hard-codes en-US in parts no option reaches (masters, notes) and adds altLang="en-US"
+  // wherever lang is set.
+  function applyLanguage(doc, lang) {
+    let mutated = false;
+    for (const el of Array.from(doc.getElementsByTagName('*'))) {
+      if (el.getAttribute('lang') === 'en-US' && lang !== 'en-US') {
+        el.setAttribute('lang', lang);
+        mutated = true;
+      }
+      if (el.getAttribute('altLang') === 'en-US') {
+        el.removeAttribute('altLang');
+        mutated = true;
       }
     }
     return mutated;
@@ -57260,16 +57283,87 @@
         }
 
         if (cNvPr) {
-          const descr = cNvPr.getAttribute('descr') || '';
-          const nameAttr = cNvPr.getAttribute('name') || '';
+          let descr = cNvPr.getAttribute('descr') || '';
+          let nameAttr = cNvPr.getAttribute('name') || '';
           let hasVal = false;
+
+          // Native editable picture border injection (<p:pic><p:spPr><a:ln>)
+          const combined = descr + ' ' + nameAttr;
+          const borderMatch = combined.match(/__b_([0-9a-fA-F]{6})_([0-9.]+)_([a-zA-Z]+)(?:_([a-zA-Z]+))?/);
+          if (borderMatch && el.localName === 'pic') {
+            const color = borderMatch[1];
+            const widthPt = parseFloat(borderMatch[2]);
+            const dashType = borderMatch[3];
+            const geom = borderMatch[4];
+
+            const spPr = Array.from(el.childNodes).find((n) => n.nodeType === 1 && n.localName === 'spPr');
+            if (spPr) {
+              const wEmu = Math.round(widthPt * 12700);
+              const lnXml = `
+              <a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="${wEmu}">
+                <a:solidFill>
+                  <a:srgbClr val="${color.toUpperCase()}"/>
+                </a:solidFill>
+                ${dashType && dashType !== 'solid' ? `<a:prstDash val="${dashType}"/>` : ''}
+              </a:ln>
+            `.trim();
+
+              const lnDoc = new DOMParser().parseFromString(lnXml, 'text/xml');
+              const lnNode = doc.importNode(lnDoc.documentElement, true);
+
+              const existingLn = Array.from(spPr.childNodes).find((n) => n.nodeType === 1 && n.localName === 'ln');
+              if (existingLn) {
+                spPr.replaceChild(lnNode, existingLn);
+              } else {
+                const prstGeom = Array.from(spPr.childNodes).find((n) => n.nodeType === 1 && n.localName === 'prstGeom');
+                if (prstGeom) {
+                  if (geom && (geom === 'roundRect' || geom === 'ellipse')) {
+                    prstGeom.setAttribute('prst', geom);
+                  }
+                  prstGeom.insertAdjacentElement('afterend', lnNode);
+                } else {
+                  spPr.appendChild(lnNode);
+                }
+              }
+              mutated = true;
+            }
+          }
+
+          // Native picture transparency injection (<p:pic><p:blipFill><a:blip><a:alphaModFix amt="..."/>)
+          const alphaMatch = combined.match(/__a_(\d+)/);
+          if (alphaMatch && el.localName === 'pic') {
+            const alphaAmt = parseInt(alphaMatch[1], 10);
+            const blipFill = Array.from(el.childNodes).find((n) => n.nodeType === 1 && n.localName === 'blipFill');
+            if (blipFill) {
+              const blip = Array.from(blipFill.childNodes).find((n) => n.nodeType === 1 && n.localName === 'blip');
+              if (blip) {
+                const alphaMod = Array.from(blip.childNodes).find(
+                  (n) => n.nodeType === 1 && n.localName === 'alphaModFix'
+                );
+                if (alphaMod) {
+                  alphaMod.setAttribute('amt', String(alphaAmt));
+                } else {
+                  const alphaXml = `<a:alphaModFix xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" amt="${alphaAmt}"/>`;
+                  const alphaDoc = new DOMParser().parseFromString(alphaXml, 'text/xml');
+                  const alphaNode = doc.importNode(alphaDoc.documentElement, true);
+                  blip.appendChild(alphaNode);
+                }
+                mutated = true;
+              }
+            }
+          }
 
           const descrMatch = descr.match(/^__z_(\d+)__dom_(\d+)(.*)/);
           if (descrMatch) {
             zVal = parseInt(descrMatch[1], 10);
             domVal = parseInt(descrMatch[2], 10);
             hasVal = true;
-            const userText = descrMatch[3].trim();
+            let userText = descrMatch[3].trim();
+            userText = userText
+              .replace(/__type_[a-zA-Z0-9]+/g, '')
+              .replace(/__b_[a-zA-Z0-9._]+/g, '')
+              .replace(/__a_\d+/g, '')
+              .trim();
             if (userText) {
               cNvPr.setAttribute('descr', userText);
             } else {
@@ -57305,7 +57399,12 @@
               shapeName = `${typePrefix} ${domVal + 1}`;
             } else {
               // Old format: __z_N__dom_N [optional user text]
-              const userText = (nameMatch[3] || '').trim();
+              let userText = (nameMatch[3] || '').trim();
+              userText = userText
+                .replace(/__type_[a-zA-Z0-9]+/g, '')
+                .replace(/__b_[a-zA-Z0-9._]+/g, '')
+                .replace(/__a_\d+/g, '')
+                .trim();
               shapeName = userText || `Shape ${domVal + 1}`;
             }
 
@@ -57545,6 +57644,717 @@
     return true;
   }
 
+  // src/template.js
+  //
+  // Optional support for basing a dom-to-pptx export on an existing .pptx
+  // "template" file, so exported slides inherit a real PowerPoint slide
+  // layout / master background (theme, logos, footers, ...) instead of
+  // getting a blank PptxGenJS-generated layout.
+  //
+  // PptxGenJS cannot load an existing .pptx, so this module implements a
+  // small, generic "generate then merge" OOXML adapter on top of JSZip:
+  // dom-to-pptx renders slides exactly as before (via the unmodified
+  // processSlide() renderer) into a throwaway PptxGenJS package, and this
+  // module copies just the resulting <ppt/slides/*>, <ppt/notesSlides/*>
+  // and referenced <ppt/media/*> parts into the caller's template package,
+  // rewiring each new slide's slideLayout relationship to point at a real
+  // layout from the template. Everything else in the template (theme,
+  // slideMasters, slideLayouts, media, presentation.xml, existing slides)
+  // is left untouched.
+
+  const EMU_PER_INCH = 914400;
+  const CONTENT_TYPES_PATH = '[Content_Types].xml';
+  const PRESENTATION_PATH = 'ppt/presentation.xml';
+  const PRESENTATION_RELS_PATH = 'ppt/_rels/presentation.xml.rels';
+
+  const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+  const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+  const SLIDE_REL_TYPE = `${R_NS}/slide`;
+  const SLIDELAYOUT_REL_TYPE = `${R_NS}/slideLayout`;
+  const NOTESSLIDE_REL_TYPE = `${R_NS}/notesSlide`;
+  const NOTESMASTER_REL_TYPE = `${R_NS}/notesMaster`;
+  const IMAGE_REL_TYPE = `${R_NS}/image`;
+  const FONT_REL_TYPE = `${R_NS}/font`;
+  const FNTDATA_CONTENT_TYPE = 'application/x-fontdata';
+
+  // CT_Presentation child element order per the OOXML schema (ECMA-376
+  // §19.2.1.26) — used so <p:embeddedFontLst> is inserted at a schema-valid
+  // position instead of always appended at the end, which would produce an
+  // invalid package for any template whose presentation.xml has elements
+  // after where embeddedFontLst belongs (e.g. custShowLst, defaultTextStyle).
+  const PRESENTATION_CHILD_ORDER = [
+    'sldMasterIdLst',
+    'notesMasterIdLst',
+    'handoutMasterIdLst',
+    'sldIdLst',
+    'sldSz',
+    'notesSz',
+    'smartTags',
+    'embeddedFontLst',
+    'custShowLst',
+    'photoAlbum',
+    'custDataLst',
+    'kinsoku',
+    'defaultTextStyle',
+    'modifyVerifier',
+    'extLst',
+  ];
+
+  // CT_EmbeddedFontListEntry child order: <p:font> then up to one of each
+  // variant slot, in this fixed order.
+  const EMBEDDED_FONT_CHILD_ORDER = ['font', 'regular', 'bold', 'italic', 'boldItalic'];
+
+  /**
+   * Loads a JSZip instance from a `template` option value.
+   * Accepts a URL string (fetched with `fetch`), an ArrayBuffer, a
+   * Uint8Array, or a Blob. Node-side callers (the CLI / node-exporter) are
+   * responsible for turning a local file path into one of these before it
+   * reaches this function, since this module runs inside the same
+   * browser/jsdom/puppeteer-page context as the rest of dom-to-pptx.
+   */
+  async function loadZipFromSource(source) {
+    if (source instanceof Uint8Array || source instanceof ArrayBuffer) {
+      return JSZip.loadAsync(source);
+    }
+    if (typeof Blob !== 'undefined' && source instanceof Blob) {
+      return JSZip.loadAsync(await source.arrayBuffer());
+    }
+    if (typeof source === 'string') {
+      let response;
+      try {
+        response = await fetch(source);
+      } catch (e) {
+        throw new Error(`dom-to-pptx: failed to fetch template "${source}": ${e.message}`, { cause: e });
+      }
+      if (!response.ok) {
+        throw new Error(`dom-to-pptx: failed to fetch template "${source}" (HTTP ${response.status})`);
+      }
+      return JSZip.loadAsync(await response.arrayBuffer());
+    }
+    throw new Error(
+      'dom-to-pptx: invalid `template` option — expected a URL string, ArrayBuffer, Uint8Array, or Blob containing a .pptx file.'
+    );
+  }
+
+  function parseXml(str, context) {
+    const doc = new DOMParser().parseFromString(str, 'text/xml');
+    const err = doc.getElementsByTagName('parsererror')[0];
+    if (err) {
+      throw new Error(`dom-to-pptx: failed to parse XML in template (${context}): ${err.textContent}`);
+    }
+    return doc;
+  }
+
+  function findFirstByLocalName(doc, localName) {
+    return Array.from(doc.getElementsByTagName('*')).find((n) => n.localName === localName) || null;
+  }
+
+  function findAllByLocalName(doc, localName) {
+    return Array.from(doc.getElementsByTagName('*')).filter((n) => n.localName === localName);
+  }
+
+  function directChildrenByLocalName(el, localName) {
+    return Array.from(el.childNodes).filter((n) => n.nodeType === 1 && n.localName === localName);
+  }
+
+  /** Path of the `.rels` part that owns `partPath` (e.g. "ppt/slideMasters/slideMaster1.xml" -> "ppt/slideMasters/_rels/slideMaster1.xml.rels"). */
+  function relsPathFor(partPath) {
+    const slash = partPath.lastIndexOf('/');
+    const dir = partPath.slice(0, slash);
+    const fileName = partPath.slice(slash + 1);
+    return `${dir}/_rels/${fileName}.rels`;
+  }
+
+  /** Reads a `.rels` part (if present) into a Map of rId -> {type, target}. */
+  async function readRelationshipMap(zip, relsPath) {
+    const file = zip.file(relsPath);
+    const map = new Map();
+    if (!file) return map;
+    const doc = parseXml(await file.async('string'), relsPath);
+    for (const rel of getRelationships(doc)) {
+      map.set(rel.getAttribute('Id'), { type: rel.getAttribute('Type'), target: rel.getAttribute('Target') });
+    }
+    return map;
+  }
+
+  /** Reads the single r:id attribute off an element, regardless of which prefix declared the relationships namespace. */
+  function readRId(el) {
+    return el.getAttributeNS(R_NS, 'id') || el.getAttribute('r:id');
+  }
+
+  /**
+   * Resolves the slide layouts actually reachable from `presentation.xml`, in
+   * the order PowerPoint itself would present them: slide masters in
+   * `<p:sldMasterIdLst>` declaration order, each master's own layouts in its
+   * `<p:sldLayoutIdLst>` declaration order. Orphaned `slideLayoutN.xml` files
+   * that no master links to are never visited, so they can't affect layout
+   * selection. Any declared `r:id` that fails to resolve — a missing
+   * relationship entry or a relationship target that doesn't exist in the
+   * package — throws a descriptive error naming the part and the dangling id,
+   * since silently skipping it would make layout selection depend on
+   * whichever files happen to be well-linked.
+   */
+  async function resolveDeclaredLayouts(zip, presDoc, presRelsMap) {
+    const sldMasterIdLst = findFirstByLocalName(presDoc, 'sldMasterIdLst');
+    if (!sldMasterIdLst) {
+      throw new Error(
+        'dom-to-pptx: template presentation.xml is missing <p:sldMasterIdLst>; this is not a valid PowerPoint package.'
+      );
+    }
+
+    const layouts = [];
+    for (const sldMasterId of directChildrenByLocalName(sldMasterIdLst, 'sldMasterId')) {
+      const masterRId = readRId(sldMasterId);
+      const masterRel = presRelsMap.get(masterRId);
+      if (!masterRel) {
+        throw new Error(
+          `dom-to-pptx: template presentation.xml declares slide master relationship "${masterRId}" which is missing ` +
+            'from ppt/_rels/presentation.xml.rels. Is this a valid PowerPoint file?'
+        );
+      }
+      const masterPath = resolveRelativeTarget('ppt', masterRel.target);
+      const masterFile = zip.file(masterPath);
+      if (!masterFile) {
+        throw new Error(
+          `dom-to-pptx: template declares slide master "${masterPath}" in presentation.xml, but that part is missing ` +
+            'from the package.'
+        );
+      }
+      const masterDoc = parseXml(await masterFile.async('string'), masterPath);
+      const masterDir = masterPath.slice(0, masterPath.lastIndexOf('/'));
+      const masterRelsMap = await readRelationshipMap(zip, relsPathFor(masterPath));
+
+      const sldLayoutIdLst = findFirstByLocalName(masterDoc, 'sldLayoutIdLst');
+      if (!sldLayoutIdLst) continue; // a master with no layouts declared is unusual but not fatal
+
+      for (const sldLayoutId of directChildrenByLocalName(sldLayoutIdLst, 'sldLayoutId')) {
+        const layoutRId = readRId(sldLayoutId);
+        const layoutRel = masterRelsMap.get(layoutRId);
+        if (!layoutRel) {
+          throw new Error(
+            `dom-to-pptx: template "${masterPath}" declares slide layout relationship "${layoutRId}" which is ` +
+              `missing from ${relsPathFor(masterPath)}. Is this a valid PowerPoint file?`
+          );
+        }
+        const layoutPath = resolveRelativeTarget(masterDir, layoutRel.target);
+        const layoutFile = zip.file(layoutPath);
+        if (!layoutFile) {
+          throw new Error(
+            `dom-to-pptx: template declares slide layout "${layoutPath}" in "${masterPath}", but that part is ` +
+              'missing from the package.'
+          );
+        }
+        const layoutDoc = parseXml(await layoutFile.async('string'), layoutPath);
+        const cSld = directChildrenByLocalName(layoutDoc.documentElement, 'cSld')[0];
+        const name = cSld ? cSld.getAttribute('name') || '' : '';
+        layouts.push({ name, id: layoutPath });
+      }
+    }
+
+    return layouts;
+  }
+
+  /**
+   * Resolves the notes master part actually referenced by `presentation.xml`'s
+   * `<p:notesMasterIdLst>`, rather than assuming the numerically-first
+   * `notesMasterN.xml` file. Returns `null` when the template declares no
+   * notes master at all (some templates have none); throws when one is
+   * declared but its relationship can't be resolved.
+   */
+  function resolveDeclaredNotesMaster(zip, presDoc, presRelsMap) {
+    const notesMasterIdLst = findFirstByLocalName(presDoc, 'notesMasterIdLst');
+    if (!notesMasterIdLst) return null;
+    const notesMasterId = directChildrenByLocalName(notesMasterIdLst, 'notesMasterId')[0];
+    if (!notesMasterId) return null;
+
+    const rId = readRId(notesMasterId);
+    const rel = presRelsMap.get(rId);
+    if (!rel) {
+      throw new Error(
+        `dom-to-pptx: template presentation.xml declares notes master relationship "${rId}" which is missing from ` +
+          'ppt/_rels/presentation.xml.rels. Is this a valid PowerPoint file?'
+      );
+    }
+    const notesMasterPath = resolveRelativeTarget('ppt', rel.target);
+    if (!zip.file(notesMasterPath)) {
+      throw new Error(
+        `dom-to-pptx: template declares notes master "${notesMasterPath}" in presentation.xml, but that part is ` +
+          'missing from the package.'
+      );
+    }
+    return notesMasterPath;
+  }
+
+  function numberedParts(zip, regex) {
+    return Object.keys(zip.files)
+      .map((p) => {
+        const m = p.match(regex);
+        return m ? { path: p, num: parseInt(m[1], 10) } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.num - b.num);
+  }
+
+  function maxNum(parts) {
+    return parts.reduce((max, p) => Math.max(max, p.num), 0);
+  }
+
+  /**
+   * Resolves an OOXML relative Target (e.g. "../media/image1.png") found in
+   * a rels file against the directory of the part that owns the rels file
+   * (e.g. "ppt/slides"), per the OPC relative-reference convention.
+   */
+  function resolveRelativeTarget(fromDir, target) {
+    const parts = fromDir.split('/').filter(Boolean);
+    for (const seg of target.split('/')) {
+      if (seg === '..') parts.pop();
+      else if (seg === '.' || seg === '') continue;
+      else parts.push(seg);
+    }
+    return parts.join('/');
+  }
+
+  /**
+   * Inserts `newEl` as a child of `parent` at the position dictated by
+   * `orderArray` (a list of localNames in schema order): before the first
+   * existing child whose localName sorts later than `newEl`'s, or appended
+   * at the end if none do. Existing children whose localName isn't in
+   * `orderArray` (foreign/unrecognized elements) are ignored for ordering
+   * purposes rather than treated as a hard stop. Shared by the
+   * <p:presentation> child ordering (embeddedFontLst) and the
+   * <p:embeddedFont> variant ordering (regular/bold/italic/boldItalic).
+   */
+  function insertInOrder(parent, newEl, orderArray) {
+    const newIdx = orderArray.indexOf(newEl.localName);
+    let refNode = null;
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType !== 1) continue;
+      const idx = orderArray.indexOf(child.localName);
+      if (idx === -1 || idx <= newIdx) continue;
+      refNode = child;
+      break;
+    }
+    if (refNode) parent.insertBefore(newEl, refNode);
+    else parent.appendChild(newEl);
+  }
+
+  /** Inverse of resolveRelativeTarget: builds a relative Target from fromDir to an absolute zip path. */
+  function relativeTarget(fromDir, toPath) {
+    const fromParts = fromDir.split('/').filter(Boolean);
+    const toParts = toPath.split('/').filter(Boolean);
+    let i = 0;
+    while (i < fromParts.length && i < toParts.length - 1 && fromParts[i] === toParts[i]) i++;
+    const up = fromParts.length - i;
+    const down = toParts.slice(i);
+    return '../'.repeat(up) + down.join('/');
+  }
+
+  /**
+   * Reads a template .pptx and extracts the information needed to base
+   * slides on it: the available slide layouts (name + OOXML part path),
+   * the notes master part path, and the declared slide size.
+   *
+   * @param {string|ArrayBuffer|Uint8Array|Blob} source
+   * @returns {Promise<{zip: JSZip, layouts: Array<{name: string, id: string}>, notesMasterId: string|null, sldSz: {width: number, height: number}|null}>}
+   */
+  async function readTemplate(source) {
+    const zip = await loadZipFromSource(source);
+
+    const presFile = zip.file(PRESENTATION_PATH);
+    if (!presFile) {
+      throw new Error(
+        'dom-to-pptx: the provided `template` does not contain ppt/presentation.xml. Is this a valid .pptx file?'
+      );
+    }
+    const presDoc = parseXml(await presFile.async('string'), PRESENTATION_PATH);
+    const presRelsMap = await readRelationshipMap(zip, PRESENTATION_RELS_PATH);
+
+    const layouts = await resolveDeclaredLayouts(zip, presDoc, presRelsMap);
+    if (layouts.length === 0) {
+      throw new Error(
+        'dom-to-pptx: the provided `template` does not declare any reachable PowerPoint slide layouts ' +
+          '(via presentation.xml -> slide master(s) -> sldLayoutIdLst). Is this a valid .pptx file?'
+      );
+    }
+
+    const notesMasterId = resolveDeclaredNotesMaster(zip, presDoc, presRelsMap);
+
+    let sldSz = null;
+    const sldSzEl = findFirstByLocalName(presDoc, 'sldSz');
+    if (sldSzEl) {
+      const cx = parseInt(sldSzEl.getAttribute('cx'), 10);
+      const cy = parseInt(sldSzEl.getAttribute('cy'), 10);
+      if (!isNaN(cx) && !isNaN(cy)) {
+        sldSz = { width: cx / EMU_PER_INCH, height: cy / EMU_PER_INCH };
+      }
+    }
+
+    return { zip, layouts, notesMasterId, sldSz };
+  }
+
+  /**
+   * Resolves a `baseLayout` name to a template layout, falling back to
+   * `defaultLayoutName`, then to the template's first declared layout.
+   * Throws a descriptive error (listing available layout names) when a
+   * requested name isn't found.
+   */
+  function resolveLayout(templateInfo, layoutName, defaultLayoutName) {
+    const { layouts } = templateInfo;
+    const requestedName = layoutName || defaultLayoutName;
+
+    if (!requestedName) {
+      return layouts[0];
+    }
+
+    const match = layouts.find((l) => l.name === requestedName);
+    if (!match) {
+      const available = layouts.map((l) => `"${l.name}"`).join(', ') || '(none found)';
+      throw new Error(
+        `dom-to-pptx: PowerPoint layout "${requestedName}" was not found in template. Available layouts: ${available}`
+      );
+    }
+    return match;
+  }
+
+  /**
+   * Lists the slide layouts available in a template .pptx. Small
+   * convenience wrapper around readTemplate() for callers that only need
+   * to introspect a template (e.g. to build a layout picker UI upstream of
+   * dom-to-pptx). Must run in the same browser/jsdom context as
+   * exportToPptx (uses `fetch` and `DOMParser`).
+   *
+   * @param {string|ArrayBuffer|Uint8Array|Blob} source
+   * @returns {Promise<Array<{id: string, name: string}>>}
+   */
+  async function getTemplateLayouts(source) {
+    const { layouts } = await readTemplate(source);
+    return layouts.map(({ name, id }) => ({ id, name }));
+  }
+
+  function getRelationships(doc) {
+    return findAllByLocalName(doc, 'Relationship');
+  }
+
+  function maxRelIdNum(doc) {
+    let max = 0;
+    for (const rel of getRelationships(doc)) {
+      const m = (rel.getAttribute('Id') || '').match(/^rId(\d+)$/);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    }
+    return max;
+  }
+
+  function findOverrideContentType(doc, partName) {
+    const found = findAllByLocalName(doc, 'Override').find((n) => n.getAttribute('PartName') === partName);
+    return found ? found.getAttribute('ContentType') : null;
+  }
+
+  function findDefaultContentType(doc, ext) {
+    const found = findAllByLocalName(doc, 'Default').find((n) => n.getAttribute('Extension') === ext);
+    return found ? found.getAttribute('ContentType') : null;
+  }
+
+  /**
+   * Merges pre-converted embedded fonts (see PPTXEmbedFonts.fonts —
+   * `{name, variant, data}`, already fetched and converted to .fntdata) into
+   * the template's own <p:embeddedFontLst>. Deduplicates by (typeface,
+   * variant) against whatever the template already has embedded — an
+   * existing entry is never removed, overwritten, or re-embedded. New font
+   * files are numbered past whatever `ppt/fonts/fontN.fntdata` files the
+   * template already contains, and relationship IDs are allocated through
+   * the same collision-free counter used for the new slides, so this never
+   * collides with the template's own (possibly already-high) rIds.
+   */
+  function mergeFonts({ presDoc, templateZip, addPresRelationship, ensureDefaultExtensionWithType, fontsToEmbed }) {
+    let embeddedFontLst = findFirstByLocalName(presDoc, 'embeddedFontLst');
+    if (!embeddedFontLst) {
+      embeddedFontLst = presDoc.createElementNS(P_NS, 'p:embeddedFontLst');
+      insertInOrder(presDoc.documentElement, embeddedFontLst, PRESENTATION_CHILD_ORDER);
+    }
+
+    // Index what's already embedded (from the template itself, and from any
+    // earlier <p:embeddedFont> this function may have just created) so a
+    // (typeface, variant) already present is never duplicated, and so a new
+    // variant for an already-declared typeface is added to that same
+    // <p:embeddedFont> block rather than a second, conflicting one.
+    const embedFontElByTypeface = new Map();
+    const existingVariantKeys = new Set();
+    for (const embedFontEl of findAllByLocalName(embeddedFontLst, 'embeddedFont')) {
+      const fontEl = Array.from(embedFontEl.childNodes).find((n) => n.nodeType === 1 && n.localName === 'font');
+      const typeface = fontEl ? fontEl.getAttribute('typeface') : null;
+      if (!typeface) continue;
+      embedFontElByTypeface.set(typeface, embedFontEl);
+      for (const child of Array.from(embedFontEl.childNodes)) {
+        if (child.nodeType === 1 && child.localName !== 'font' && EMBEDDED_FONT_CHILD_ORDER.includes(child.localName)) {
+          existingVariantKeys.add(`${typeface}::${child.localName}`);
+        }
+      }
+    }
+
+    let fontFileCounter = maxNum(numberedParts(templateZip, /^ppt\/fonts\/font(\d+)\.fntdata$/));
+
+    for (const font of fontsToEmbed) {
+      const variant = font.variant || 'regular';
+      const key = `${font.name}::${variant}`;
+      if (existingVariantKeys.has(key)) continue; // already embedded (template or earlier in this batch) — skip
+      existingVariantKeys.add(key);
+
+      fontFileCounter++;
+      const fontPath = `ppt/fonts/font${fontFileCounter}.fntdata`;
+      templateZip.file(fontPath, font.data);
+      ensureDefaultExtensionWithType('fntdata', FNTDATA_CONTENT_TYPE);
+
+      const rId = addPresRelationship(FONT_REL_TYPE, relativeTarget('ppt', fontPath));
+
+      let embedFontEl = embedFontElByTypeface.get(font.name);
+      if (!embedFontEl) {
+        embedFontEl = presDoc.createElementNS(P_NS, 'p:embeddedFont');
+        const fontNode = presDoc.createElementNS(P_NS, 'p:font');
+        fontNode.setAttribute('typeface', font.name);
+        embedFontEl.appendChild(fontNode);
+        embeddedFontLst.appendChild(embedFontEl);
+        embedFontElByTypeface.set(font.name, embedFontEl);
+      }
+
+      const variantEl = presDoc.createElementNS(P_NS, 'p:' + variant);
+      variantEl.setAttributeNS(R_NS, 'r:id', rId);
+      insertInOrder(embedFontEl, variantEl, EMBEDDED_FONT_CHILD_ORDER);
+    }
+
+    // Matches PPTXEmbedFonts' existing convention for these two flags.
+    presDoc.documentElement.setAttribute('saveSubsetFonts', 'true');
+    presDoc.documentElement.setAttribute('embedTrueTypeFonts', 'true');
+  }
+
+  /**
+   * Merges the slides of a freshly-generated PptxGenJS package into an
+   * existing template package, so the merged slides inherit the template's
+   * real theme/master/layout background instead of PptxGenJS's own
+   * generated blank layout.
+   *
+   * The template's theme/slideMasters/slideLayouts/media/presentation.xml
+   * and existing slides are preserved as-is; only new parts for the
+   * generated slides (and their notes slides / referenced media) are added.
+   *
+   * Optionally also merges pre-fetched/pre-converted embedded fonts (see
+   * `fontsToEmbed`) into the template's own `<p:embeddedFontLst>`, so
+   * `template` and font embedding can be used together — existing embedded
+   * fonts in the template (if any) are preserved, and a font already present
+   * for a given (typeface, variant) is not re-embedded.
+   *
+   * @param {object} args
+   * @param {{zip: JSZip, layouts: Array, notesMasterId: string|null, sldSz: object|null}} args.templateInfo - from readTemplate()
+   * @param {JSZip} args.generatedZip - the PptxGenJS-produced package to merge from
+   * @param {Array<string|undefined>} args.slideAssignments - per-slide `baseLayout` name (or undefined), one entry per generated slide, in order
+   * @param {string} [args.defaultLayoutName] - layout name to use for slides without an explicit assignment
+   * @param {Array<{name: string, variant?: string, data: ArrayBuffer|Uint8Array}>} [args.fontsToEmbed] - fonts already
+   *   fetched and converted to PowerPoint's .fntdata format (e.g. `PPTXEmbedFonts.fonts`), to embed into the template.
+   * @returns {Promise<Blob>}
+   */
+  async function mergeTemplate({ templateInfo, generatedZip, slideAssignments, defaultLayoutName, fontsToEmbed }) {
+    const templateZip = templateInfo.zip;
+
+    const slideOffset = maxNum(numberedParts(templateZip, /^ppt\/slides\/slide(\d+)\.xml$/));
+    const notesOffset = maxNum(numberedParts(templateZip, /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/));
+    let mediaCounter = maxNum(numberedParts(templateZip, /^ppt\/media\/image(\d+)\./));
+
+    const contentTypesDoc = parseXml(await templateZip.file(CONTENT_TYPES_PATH).async('string'), CONTENT_TYPES_PATH);
+    const presDoc = parseXml(await templateZip.file(PRESENTATION_PATH).async('string'), PRESENTATION_PATH);
+    const presRelsDoc = parseXml(await templateZip.file(PRESENTATION_RELS_PATH).async('string'), PRESENTATION_RELS_PATH);
+    const generatedContentTypesDoc = parseXml(
+      await generatedZip.file(CONTENT_TYPES_PATH).async('string'),
+      'generated ' + CONTENT_TYPES_PATH
+    );
+
+    const sldIdLstEl = findFirstByLocalName(presDoc, 'sldIdLst');
+    if (!sldIdLstEl) {
+      throw new Error(
+        'dom-to-pptx: template presentation.xml is missing <p:sldIdLst>; this is not a valid PowerPoint package.'
+      );
+    }
+
+    let nextSldId = 256;
+    for (const sldId of findAllByLocalName(sldIdLstEl, 'sldId')) {
+      const idNum = parseInt(sldId.getAttribute('id'), 10);
+      if (!isNaN(idNum)) nextSldId = Math.max(nextSldId, idNum + 1);
+    }
+
+    let nextRelIdNum = maxRelIdNum(presRelsDoc) + 1;
+
+    function addOverride(partName, contentType) {
+      const el = contentTypesDoc.createElementNS(CT_NS, 'Override');
+      el.setAttribute('PartName', partName);
+      el.setAttribute('ContentType', contentType);
+      contentTypesDoc.documentElement.appendChild(el);
+    }
+
+    function ensureDefaultExtensionWithType(ext, contentType) {
+      if (findDefaultContentType(contentTypesDoc, ext)) return;
+      const el = contentTypesDoc.createElementNS(CT_NS, 'Default');
+      el.setAttribute('Extension', ext);
+      el.setAttribute('ContentType', contentType);
+      contentTypesDoc.documentElement.appendChild(el);
+    }
+
+    function ensureDefaultExtension(ext) {
+      const contentType = findDefaultContentType(generatedContentTypesDoc, ext);
+      if (!contentType) return; // unknown extension — nothing we can copy
+      ensureDefaultExtensionWithType(ext, contentType);
+    }
+
+    function addPresRelationship(type, target) {
+      const id = `rId${nextRelIdNum++}`;
+      const el = presRelsDoc.createElementNS(REL_NS, 'Relationship');
+      el.setAttribute('Id', id);
+      el.setAttribute('Type', type);
+      el.setAttribute('Target', target);
+      presRelsDoc.documentElement.appendChild(el);
+      return id;
+    }
+
+    const mediaPathMap = new Map();
+    async function copyMedia(oldAbsPath) {
+      if (mediaPathMap.has(oldAbsPath)) return mediaPathMap.get(oldAbsPath);
+      const file = generatedZip.file(oldAbsPath);
+      if (!file) return oldAbsPath; // unexpectedly missing — leave target as-is rather than crash
+      mediaCounter++;
+      const ext = oldAbsPath.split('.').pop();
+      const newAbsPath = `ppt/media/image${mediaCounter}.${ext}`;
+      templateZip.file(newAbsPath, await file.async('uint8array'));
+      ensureDefaultExtension(ext);
+      mediaPathMap.set(oldAbsPath, newAbsPath);
+      return newAbsPath;
+    }
+
+    for (let i = 0; i < slideAssignments.length; i++) {
+      const oldSlideNum = i + 1;
+      const newSlideNum = slideOffset + oldSlideNum;
+      const oldSlidePath = `ppt/slides/slide${oldSlideNum}.xml`;
+      const newSlidePath = `ppt/slides/slide${newSlideNum}.xml`;
+      const oldSlideRelsPath = `ppt/slides/_rels/slide${oldSlideNum}.xml.rels`;
+      const newSlideRelsPath = `ppt/slides/_rels/slide${newSlideNum}.xml.rels`;
+
+      if (!generatedZip.file(oldSlidePath)) {
+        // `slideAssignments` is the caller's record of how many slides were
+        // generated; a missing part here means the intermediate PptxGenJS
+        // package is malformed (or `slideAssignments` doesn't actually match
+        // it). Silently skipping would merge fewer slides than the caller
+        // asked for with no indication anything went wrong.
+        throw new Error(
+          `dom-to-pptx: mergeTemplate() expected a generated slide at "${oldSlidePath}" (slideAssignments[${i}]) ` +
+            'but it is missing from generatedZip. The generated PPTX package may be malformed, or slideAssignments ' +
+            'does not match the number of slides it actually contains.'
+        );
+      }
+
+      const resolvedLayout = resolveLayout(templateInfo, slideAssignments[i], defaultLayoutName);
+
+      // --- Slide XML: copied verbatim, only its layout relationship changes ---
+      templateZip.file(newSlidePath, await generatedZip.file(oldSlidePath).async('string'));
+      addOverride(
+        `/${newSlidePath}`,
+        findOverrideContentType(generatedContentTypesDoc, `/${oldSlidePath}`) ||
+          'application/vnd.openxmlformats-officedocument.presentationml.slide+xml'
+      );
+
+      let newNotesPath = null;
+      if (generatedZip.file(oldSlideRelsPath)) {
+        const relsDoc = parseXml(await generatedZip.file(oldSlideRelsPath).async('string'), oldSlideRelsPath);
+        for (const rel of getRelationships(relsDoc)) {
+          if (rel.getAttribute('TargetMode') === 'External') continue;
+          const type = rel.getAttribute('Type');
+          const target = rel.getAttribute('Target');
+
+          if (type === SLIDELAYOUT_REL_TYPE) {
+            rel.setAttribute('Target', relativeTarget('ppt/slides', resolvedLayout.id));
+          } else if (type === NOTESSLIDE_REL_TYPE) {
+            newNotesPath = `ppt/notesSlides/notesSlide${notesOffset + oldSlideNum}.xml`;
+            rel.setAttribute('Target', relativeTarget('ppt/slides', newNotesPath));
+          } else if (type === IMAGE_REL_TYPE) {
+            const oldAbs = resolveRelativeTarget('ppt/slides', target);
+            const newAbs = await copyMedia(oldAbs);
+            rel.setAttribute('Target', relativeTarget('ppt/slides', newAbs));
+          } else {
+            // Every other *internal* relationship type (chart, audio/video
+            // media, embedded package/worksheet, an internal hyperlink to
+            // another slide, ...) would need its target part copied into
+            // templateZip the same way slideLayout/notesSlide/image are
+            // above, which this function doesn't do. Continuing silently
+            // would leave the relationship pointing at a part that was never
+            // copied — a dangling reference that produces a corrupt-looking
+            // PPTX without any error, surfacing only if/when the renderer
+            // gains a feature that emits one of these. Fail loudly instead.
+            throw new Error(
+              `dom-to-pptx: slide ${oldSlideNum} has an internal relationship of type "${type}" ` +
+                `(target "${target}") that mergeTemplate() does not know how to carry into the template package. ` +
+                'Only slideLayout, notesSlide, and image relationships are currently supported for template merging.'
+            );
+          }
+        }
+        templateZip.file(newSlideRelsPath, serializeXmlWithDeclaration(relsDoc));
+      }
+
+      const oldNotesPath = `ppt/notesSlides/notesSlide${oldSlideNum}.xml`;
+      if (newNotesPath && generatedZip.file(oldNotesPath)) {
+        templateZip.file(newNotesPath, await generatedZip.file(oldNotesPath).async('string'));
+        addOverride(
+          `/${newNotesPath}`,
+          findOverrideContentType(generatedContentTypesDoc, `/${oldNotesPath}`) ||
+            'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml'
+        );
+
+        const newNotesNum = newNotesPath.match(/notesSlide(\d+)/)[1];
+        const oldNotesRelsPath = `ppt/notesSlides/_rels/notesSlide${oldSlideNum}.xml.rels`;
+        const newNotesRelsPath = `ppt/notesSlides/_rels/notesSlide${newNotesNum}.xml.rels`;
+        if (generatedZip.file(oldNotesRelsPath)) {
+          const notesRelsDoc = parseXml(await generatedZip.file(oldNotesRelsPath).async('string'), oldNotesRelsPath);
+          for (const rel of getRelationships(notesRelsDoc)) {
+            const type = rel.getAttribute('Type');
+            if (type === NOTESMASTER_REL_TYPE) {
+              if (!templateInfo.notesMasterId) {
+                throw new Error(
+                  'dom-to-pptx: template is missing a notes master (ppt/notesMasters/*.xml), which every valid PowerPoint file must have.'
+                );
+              }
+              rel.setAttribute('Target', relativeTarget('ppt/notesSlides', templateInfo.notesMasterId));
+            } else if (type === SLIDE_REL_TYPE) {
+              rel.setAttribute('Target', relativeTarget('ppt/notesSlides', newSlidePath));
+            }
+          }
+          templateZip.file(newNotesRelsPath, serializeXmlWithDeclaration(notesRelsDoc));
+        }
+      }
+
+      const slideRelId = addPresRelationship(SLIDE_REL_TYPE, relativeTarget('ppt', newSlidePath));
+      const sldIdEl = presDoc.createElementNS(sldIdLstEl.namespaceURI, 'p:sldId');
+      sldIdEl.setAttribute('id', String(nextSldId++));
+      sldIdEl.setAttributeNS(R_NS, 'r:id', slideRelId);
+      sldIdLstEl.appendChild(sldIdEl);
+    }
+
+    if (fontsToEmbed && fontsToEmbed.length > 0) {
+      mergeFonts({
+        presDoc,
+        templateZip,
+        addPresRelationship,
+        ensureDefaultExtensionWithType,
+        fontsToEmbed,
+      });
+    }
+
+    templateZip.file(CONTENT_TYPES_PATH, serializeXmlWithDeclaration(contentTypesDoc));
+    templateZip.file(PRESENTATION_PATH, serializeXmlWithDeclaration(presDoc));
+    templateZip.file(PRESENTATION_RELS_PATH, serializeXmlWithDeclaration(presRelsDoc));
+
+    return templateZip.generateAsync({
+      type: 'blob',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    });
+  }
+
   // src/utils.js
 
   // canvas context for color normalization
@@ -57647,12 +58457,12 @@
         // CSS Padding px -> PPTX Margin pt
         const padding = getPadding(style, scale);
         // getPadding returns [top, right, bottom, left] in inches relative to scale
-        // PptxGenJS expects points (pt) for margin: [t, r, b, l]
+        // Pass point values to the adapter for PptxGenJS's cell-margin API.
         const margin = createTableCellMargin(
           padding[0] * 72 + vSpacePt / 2, // top
           padding[1] * 72 + hSpacePt / 2, // right
           padding[2] * 72 + vSpacePt / 2, // bottom
-          padding[3] * 72 + hSpacePt / 2  // left
+          padding[3] * 72 + hSpacePt / 2 // left
         );
 
         // E. Borders
@@ -57713,7 +58523,40 @@
     return false;
   }
 
-  // Helper to save gradient text
+  /**
+   * Finds the nearest clipping ancestor for a given DOM node.
+   * An ancestor clips if its overflow is hidden, clip, or auto/scroll.
+   * Stops search at slideRoot if provided.
+   * @param {Node} node
+   * @param {HTMLElement} [slideRoot]
+   * @returns {HTMLElement | null}
+   */
+  function getClippingAncestor(node, slideRoot = null) {
+    let parent = node?.parentElement;
+    while (parent && parent !== document.body) {
+      const style = window.getComputedStyle(parent);
+      const overflow = style.overflow;
+      const overflowX = style.overflowX;
+      const overflowY = style.overflowY;
+      const isClip =
+        overflow === 'hidden' ||
+        overflow === 'clip' ||
+        overflowX === 'hidden' ||
+        overflowX === 'clip' ||
+        overflowY === 'hidden' ||
+        overflowY === 'clip';
+
+      if (isClip) {
+        return parent;
+      }
+      if (slideRoot && parent === slideRoot) {
+        break;
+      }
+      parent = parent.parentElement;
+    }
+    return null;
+  }
+
   // Helper to save gradient text: extracts the first color from a gradient string
   function getGradientFallbackColor(bgImage, style) {
     if (!bgImage || bgImage === 'none') return null;
@@ -58092,21 +58935,18 @@
   }
 
   /**
-   * Creates PPTX table cell margin array in points.
-   *
-   * NOTE: Upstream PptxGenJS consumes table cell margins as
-   * [marT, marR, marB, marL] (top, right, bottom, left in points or inches).
-   * This helper accepts standard CSS box-model order (top, right, bottom, left)
-   * and normalizes it to PptxGenJS's expected internal array order.
+   * Adapts point margins to PptxGenJS's table-cell API. The serializer
+   * interprets all sides as inches when the first value is below 1.
    *
    * @param {number} top - Top margin in points
    * @param {number} right - Right margin in points
    * @param {number} bottom - Bottom margin in points
    * @param {number} left - Left margin in points
-   * @returns {[number, number, number, number]} Normalized margin array [top, right, bottom, left]
+   * @returns {[number, number, number, number]} Margins in the serializer's expected unit.
    */
   function createTableCellMargin(top, right, bottom, left) {
-    return [top, right, bottom, left];
+    const points = [top, right, bottom, left];
+    return top >= 1 ? points : points.map((value) => value / 72);
   }
 
   function getSoftEdges(filterStr, scale) {
@@ -58168,14 +59008,28 @@
 
     const transparency = Math.round((1 - opacity) * 100);
 
+    // --- Text Stroke ---
+    // Map -webkit-text-stroke to a PPTX text outline. Like Chromium, PowerPoint centers it on the glyph edges.
+    // PptxGenJS writes the outline color without alpha, so fully transparent strokes are skipped.
+    const strokeWidth = parseFloat(style.webkitTextStrokeWidth);
+    const strokeColor = strokeWidth > 0 ? parseColor(style.webkitTextStrokeColor, style) : null;
+
+    const fontFace = style.fontFamily.split(',')[0].replace(/['"]/g, '');
+    // PptxGenJS has no per-run kerning option. Carry explicit CSS values
+    // through the existing typeface normalization that restores letter spacing.
+    const kerning = style.fontKerning === 'none' ? '__kern_400000' : style.fontKerning === 'normal' ? '__kern_0' : '';
+
     return {
       color: colorObj.hex || '000000',
       ...(transparency > 0 && { transparency }),
-      fontFace: style.fontFamily.split(',')[0].replace(/['"]/g, ''),
+      fontFace: fontFace + kerning,
       fontSize: fontSizePx * 0.75 * scale,
       bold: parseInt(style.fontWeight) >= 600,
       italic: style.fontStyle === 'italic',
-      underline: style.textDecoration.includes('underline'),
+      underline: (style.textDecoration || '').includes('underline'),
+      ...(style.textDecoration && style.textDecoration.includes('line-through') ? { strike: true } : {}),
+      ...(style.verticalAlign === 'super' ? { superscript: true } : {}),
+      ...(style.verticalAlign === 'sub' ? { subscript: true } : {}),
       // Only add if we have a valid value
       ...(lineSpacing && { lineSpacing }),
       ...(paraSpaceBefore > 0 && { paraSpaceBefore }),
@@ -58187,6 +59041,10 @@
       // Mapping letter-spacing to charSpacing
       ...(style.letterSpacing && style.letterSpacing !== 'normal'
         ? { charSpacing: parseFloat(style.letterSpacing) * 0.75 * scale }
+        : {}),
+      // Mapping -webkit-text-stroke to outline (size in pt)
+      ...(strokeColor?.hex && strokeColor.opacity > 0
+        ? { outline: { size: strokeWidth * 0.75 * scale, color: strokeColor.hex } }
         : {}),
     };
   }
@@ -58243,15 +59101,43 @@
       if (isFlexOrGridItem) return false;
 
       // 4. Standard Inline Tag Check
-      const isInlineTag = ['span', 'b', 'strong', 'em', 'i', 'a', 'small', 'mark'].includes(el.tagName.toLowerCase());
+      const isInlineTag = [
+        'span',
+        'b',
+        'strong',
+        'em',
+        'i',
+        'a',
+        'small',
+        'mark',
+        'code',
+        'del',
+        's',
+        'strike',
+        'sup',
+        'sub',
+        'kbd',
+      ].includes(el.tagName.toLowerCase());
       const isInlineDisplay = display.includes('inline');
 
       if (!isInlineTag && !isInlineDisplay) return false;
 
       // 5. Structural Styling Check
-      // If a child has a visible border or rounded corners, it is an independent styled shape
-      // (such as a badge, pill, or button) that cannot be represented by a flat text run
-      // because PowerPoint DrawingML text runs do not support borders or rounded corners.
+      // If a child has a visible border or rounded corners, check whether it is inside a text block
+      // where its parent container has direct text, or if it is semantic inline text (like <code>, <kbd>)
+      // or inside a semantic container (<p>, <h1-h6>, <li>, <blockquote>).
+      // Keeping it inside the text container preserves natural inline text flow.
+      // However, standalone badges or pills (whose parent has no direct text and is not semantic text)
+      // remain independent styled shapes.
+      const hasDirectSiblingText =
+        el.parentElement &&
+        Array.from(el.parentElement.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
+
+      const isCodeOrKbd = ['code', 'kbd', 'mark'].includes(tag);
+      const isSemanticParent = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li'].includes(
+        (node.tagName || '').toLowerCase()
+      );
+
       const borderRadius =
         parseFloat(style.borderRadius) ||
         parseFloat(style.borderTopLeftRadius) ||
@@ -58262,7 +59148,7 @@
       const hasBorderRadius = borderRadius > 0;
       const hasBorder = parseFloat(style.borderWidth) > 0 && parseColor(style.borderColor, style).opacity > 0;
 
-      if (hasBorder || hasBorderRadius) {
+      if ((hasBorder || hasBorderRadius) && !hasDirectSiblingText && !isCodeOrKbd && !isSemanticParent) {
         return false;
       }
 
@@ -58293,13 +59179,81 @@
     return cache.get(node);
   }
 
-  function getRotation(transformStr) {
-    if (!transformStr || transformStr === 'none') return 0;
-    const values = transformStr.split('(')[1].split(')')[0].split(',');
-    if (values.length < 4) return 0;
-    const a = parseFloat(values[0]);
-    const b = parseFloat(values[1]);
-    return Math.round(Math.atan2(b, a) * (180 / Math.PI));
+  function getTransformProperties(transformStr) {
+    if (!transformStr || transformStr === 'none') {
+      return { rotate: 0, flipH: false, flipV: false };
+    }
+
+    // 1. CSS Matrix / Matrix3D format: matrix(a, b, c, d, e, f)
+    if (transformStr.includes('matrix')) {
+      const raw = transformStr.substring(transformStr.indexOf('(') + 1, transformStr.lastIndexOf(')'));
+      const vals = raw.split(',').map((s) => parseFloat(s.trim()));
+      if (vals.length >= 4) {
+        let a = vals[0];
+        let b = vals[1];
+        const c = vals[2];
+        const d = vals[3];
+
+        // 2D Affine determinant: ad - bc
+        const det = a * d - b * c;
+        let flipH = false;
+        let flipV = false;
+
+        // Negative determinant indicates reflection
+        if (det < 0) {
+          flipH = true;
+          // Un-reflect horizontally to recover rotation angle: M * [ -1 0; 0 1 ]
+          a = -a;
+          b = -b;
+        }
+
+        let angle = Math.round(Math.atan2(b, a) * (180 / Math.PI));
+        if (angle < 0) angle += 360;
+        if (angle === 360 || Object.is(angle, -0)) angle = 0;
+
+        return { rotate: angle, flipH, flipV };
+      }
+      return { rotate: 0, flipH: false, flipV: false };
+    }
+
+    // 2. Explicit CSS transform functions (e.g. inline style "rotate(8.18deg) scale(-1, 1)")
+    let rotate = 0;
+    let flipH = false;
+    let flipV = false;
+
+    const rotateMatch = transformStr.match(/rotate\(([^)]+)\)/);
+    if (rotateMatch) {
+      const val = rotateMatch[1].trim();
+      if (val.endsWith('rad')) {
+        rotate = Math.round(parseFloat(val) * (180 / Math.PI));
+      } else if (val.endsWith('turn')) {
+        rotate = Math.round(parseFloat(val) * 360);
+      } else {
+        rotate = Math.round(parseFloat(val));
+      }
+    }
+
+    const scaleMatch = transformStr.match(/scale(?:X|Y)?\(([^)]+)\)/);
+    if (scaleMatch) {
+      const vals = scaleMatch[1].split(',').map((s) => parseFloat(s.trim()));
+      if (vals.length === 1) {
+        if (scaleMatch[0].startsWith('scaleX') && vals[0] < 0) flipH = true;
+        else if (scaleMatch[0].startsWith('scaleY') && vals[0] < 0) flipV = true;
+        else if (vals[0] < 0) {
+          flipH = true;
+          flipV = true;
+        }
+      } else if (vals.length >= 2) {
+        if (vals[0] < 0) flipH = true;
+        if (vals[1] < 0) flipV = true;
+      }
+    }
+
+    if (rotate < 0) rotate = (rotate % 360) + 360;
+    if (rotate >= 360) rotate = rotate % 360;
+    if (Object.is(rotate, -0)) rotate = 0;
+
+    return { rotate, flipH, flipV };
   }
 
   function getWritingModeVert(writingMode, textOrientation) {
@@ -59025,7 +59979,9 @@
    * and so the classification is unit-testable.
    */
   function classifyFontVariant(weight, style) {
-    const wRaw = String(weight || '400').toLowerCase().trim();
+    const wRaw = String(weight || '400')
+      .toLowerCase()
+      .trim();
     let w = parseInt(wRaw, 10);
     if (isNaN(w)) {
       if (wRaw === 'bold' || wRaw === 'bolder') w = 700;
@@ -59109,13 +60065,53 @@
     return lines.map((line, i) => ({ text: transform(line), breakLine: i < lines.length - 1 }));
   }
 
+  // Read the browser's rendered lines without changing the DOM. Most text
+  // nodes have one fragment. Only wrapped nodes need a per-character walk.
+  function measureTextFragments(node, start, end) {
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    const rects = Array.from(range.getClientRects?.() ?? []).filter((rect) => rect.width > 0);
+    if (rects.length < 2 || rects.every((rect) => Math.abs(rect.top - rects[0].top) < 0.5)) {
+      return [{ start, end, rect: rects[0] }];
+    }
+
+    const fragments = [];
+    let lineStart = start;
+    let lineRect;
+    let offset = start;
+    range.setStart(node, start);
+    for (const character of node.data.slice(start, end)) {
+      range.setStart(node, offset);
+      range.setEnd(node, offset + character.length);
+      const rect = range.getBoundingClientRect();
+      if (rect.width > 0) {
+        if (lineRect && Math.abs(rect.top - lineRect.top) >= 0.5) {
+          fragments.push({ start: lineStart, end: offset, rect: lineRect });
+          lineStart = offset;
+        }
+        lineRect = rect;
+      }
+      offset += character.length;
+    }
+    fragments.push({ start: lineStart, end, rect: lineRect });
+    return fragments;
+  }
+
+  function startsAnotherTextLine(previous, next) {
+    if (!previous || !next) return false;
+    const overlap = Math.min(previous.bottom, next.bottom) - Math.max(previous.top, next.top);
+    return overlap < Math.min(previous.height, next.height) / 2;
+  }
+
   function collectTextParts(
     node,
     parentStyle,
     scale,
     activeHyperlink = null,
     isRoot = true,
-    inheritedOpacity = 1
+    inheritedOpacity = 1,
+    lineFlow = null
   ) {
     const parts = [];
     let hyperlink = activeHyperlink;
@@ -59177,6 +60173,12 @@
             textTransform: wsStyle.textTransform,
           });
           if (segs.length) {
+            if (node.nodeType === 1) {
+              const tag = (node.tagName || '').toLowerCase();
+              if (tag === 'del' || tag === 's' || tag === 'strike') baseOpts.strike = true;
+              if (tag === 'sup') baseOpts.superscript = true;
+              if (tag === 'sub') baseOpts.subscript = true;
+            }
             const baseOpts = getTextStyle(wsStyle, scale, !isRoot, inheritedOpacity);
             if (hyperlink) baseOpts.hyperlink = hyperlink;
             if (baseOpts.charSpacing !== undefined && baseOpts.fontFace) {
@@ -59202,11 +60204,9 @@
         // Text (white-space: normal / nowrap — collapse runs of whitespace)
         let val = child.nodeValue.replace(/[\n\r\t]+/g, ' ').replace(/\s{2,}/g, ' ');
 
-        if (index === 0) val = val.trimStart();
-        if (trimNextLeading) {
-          val = val.trimStart();
-          trimNextLeading = false;
-        }
+        const trimLeading = index === 0 || trimNextLeading;
+        if (trimLeading) val = val.trimStart();
+        trimNextLeading = false;
         if (index === node.childNodes.length - 1) val = val.trimEnd();
 
         if (val) {
@@ -59218,6 +60218,13 @@
           else if (transform === 'capitalize') val = val.replace(/\b\w/g, (c) => c.toUpperCase());
 
           const textOpts = getTextStyle(styleToUse, scale, !isRoot, inheritedOpacity);
+          if (node.nodeType === 1) {
+            const tag = (node.tagName || '').toLowerCase();
+            if (tag === 'del' || tag === 's' || tag === 'strike') textOpts.strike = true;
+            if (tag === 'sup') textOpts.superscript = true;
+            if (tag === 'sub') textOpts.subscript = true;
+          }
+
           if (hyperlink) textOpts.hyperlink = hyperlink;
 
           // Apply __spc_ suffix if charSpacing is defined
@@ -59239,10 +60246,31 @@
             }
           }
 
-          parts.push({
-            text: val,
-            options: textOpts,
-          });
+          const fragments = lineFlow ? measureTextFragments(child, 0, child.length) : [];
+          if (fragments.length === 0 || (fragments.length === 1 && !fragments[0].rect)) {
+            parts.push({ text: val, options: textOpts });
+            return;
+          }
+          for (let fragmentIndex = 0; fragmentIndex < fragments.length; fragmentIndex++) {
+            const fragment = fragments[fragmentIndex];
+            let text =
+              fragments.length === 1
+                ? val
+                : child.data
+                    .slice(fragment.start, fragment.end)
+                    .replace(/[\n\r\t]+/g, ' ')
+                    .replace(/\s{2,}/g, ' ');
+            if (fragments.length > 1) {
+              if (fragmentIndex === 0 && trimLeading) text = text.trimStart();
+              if (fragmentIndex === fragments.length - 1 && index === node.childNodes.length - 1) text = text.trimEnd();
+              if (transform === 'uppercase') text = text.toUpperCase();
+              else if (transform === 'lowercase') text = text.toLowerCase();
+              else if (transform === 'capitalize') text = text.replace(/\b\w/g, (c) => c.toUpperCase());
+            }
+            const softBreak = fragmentIndex > 0 || startsAnotherTextLine(lineFlow.rect, fragment.rect);
+            if (text) parts.push({ text, options: softBreak ? { ...textOpts, softBreakBefore: true } : textOpts });
+            if (fragment.rect) lineFlow.rect = fragment.rect;
+          }
         }
       } else if (child.nodeType === 1) {
         if ((child?.tagName || '').toLowerCase() === 'br') {
@@ -59253,6 +60281,7 @@
             }
           }
           parts.push({ text: '', options: { breakLine: true } });
+          if (lineFlow) lineFlow.rect = null;
           trimNextLeading = true;
         } else {
           const isBlock = ['div', 'p', 'li'].includes((child?.tagName || '').toLowerCase());
@@ -59260,7 +60289,8 @@
             parts.push({ text: '', options: { breakLine: true } });
           }
 
-          const childParts = collectTextParts(child, parentStyle, scale, hyperlink, false, inheritedOpacity);
+          if (isBlock && lineFlow) lineFlow.rect = null;
+          const childParts = collectTextParts(child, parentStyle, scale, hyperlink, false, inheritedOpacity, lineFlow);
           if (childParts.length > 0) parts.push(...childParts);
 
           if (isBlock) {
@@ -59309,7 +60339,16 @@
 
   // src/image-processor.js
 
-  async function getProcessedImage(src, targetW, targetH, radius, objectFit = 'fill', objectPosition = '50% 50%') {
+  async function getProcessedImage(
+    src,
+    targetW,
+    targetH,
+    radius,
+    objectFit = 'fill',
+    objectPosition = '50% 50%',
+    opacity = 1,
+    filter = 'none'
+  ) {
     return new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = 'Anonymous';
@@ -59408,6 +60447,17 @@
 
         const renderX = (targetW - renderW) * posX;
         const renderY = (targetH - renderH) * posY;
+
+        if (filter && filter !== 'none') {
+          try {
+            ctx.filter = filter;
+          } catch {
+            // Ignore invalid filter strings in environments where ctx.filter is unsupported
+          }
+        }
+        if (typeof opacity === 'number' && !isNaN(opacity) && opacity >= 0 && opacity <= 1) {
+          ctx.globalAlpha = opacity;
+        }
 
         ctx.drawImage(img, renderX, renderY, renderW, renderH);
 
@@ -59807,15 +60857,33 @@
 
   /**
    * Main export function.
-   * @param {HTMLElement | string | Array<HTMLElement | string>} target
-   * @param {Object} options
-   * @param {string} [options.fileName]
+   * @param {HTMLElement | string | Array<HTMLElement | string | {element: HTMLElement | string, baseLayout?: string}>} target -
+   *   DOM element, selector, or array of them. An entry may also be a `{element, baseLayout}` descriptor
+   *   to pick which template layout that specific slide is based on (requires `options.template`).
+   * @param {Object} [options={}]
+   * @param {string} [options.fileName='export.pptx']
+   * @param {boolean} [options.autoEmbedFonts=true] - Automatically detect and embed web fonts
+   * @param {Array<{name: string, url: string}>} [options.fonts=[]] - Manual array of font objects to embed
    * @param {boolean} [options.skipDownload=false] - If true, prevents automatic download
    * @param {Object} [options.listConfig] - Config for bullets
    * @param {boolean} [options.svgAsVector=false] - If true, keeps SVG as vector (for Convert to Shape in PowerPoint)
+   * @param {string} [options.layout='LAYOUT_16x9'] - Slide layout name (e.g. LAYOUT_16x9, LAYOUT_4x3, LAYOUT_WIDE)
+   * @param {number} [options.width=10] - Custom slide width in inches (requires options.height)
+   * @param {number} [options.height=5.625] - Custom slide height in inches (requires options.width)
+   * @param {boolean} [options.includePseudoElements=true] - If true, captures CSS pseudo-elements (::before/::after)
+   * @param {string} [options.lang] - Language code for text and spell-check (e.g. 'de-DE'). Unset by default; when specified, tags text runs, table cells, masters, and notes
    * @param {boolean} [options.skipNormalize=false] - If true, skips re-zipping with DEFLATE
    *   and stripping dangling [Content_Types].xml Overrides. Leave it false unless you are
    *   debugging the raw PptxGenJS output, otherwise Microsoft PowerPoint may reject the file.
+   * @param {string|ArrayBuffer|Uint8Array|Blob} [options.template] - An existing .pptx to use
+   *   as the base presentation. When set, exported slides inherit a real PowerPoint slide
+   *   layout/master background (see `baseLayout` below) instead of a blank generated one.
+   *   Accepts a URL string (fetched with `fetch`) or raw bytes (ArrayBuffer/Uint8Array/Blob).
+   *   Embedded fonts (`options.fonts` / automatic `@font-face` detection) are fully supported
+   *   together with `template` — see docs/template-support.md for details and limitations.
+   * @param {string} [options.defaultBaseLayout] - Layout name used for slides that don't
+   *   specify their own `baseLayout`. Falls back to the template's first declared layout
+   *   if omitted.
    * @returns {Promise<Blob>} - Returns the generated PPTX Blob
    */
   async function exportToPptx(target, options = {}) {
@@ -59832,6 +60900,11 @@
     if (!PptxConstructor) throw new Error('PptxGenJS constructor not found.');
     const pptx = new PptxConstructor();
 
+    // Template Handling (optional): load once up front so its declared slide
+    // size can inform layout sizing below, and so per-slide `baseLayout`
+    // names can be validated as slides are processed further down.
+    const templateInfo = options.template ? await readTemplate(options.template) : null;
+
     // 1. Layout Handling
     let finalWidth = 10; // default 16:9
     let finalHeight = 5.625;
@@ -59841,6 +60914,31 @@
       pptx.layout = 'CUSTOM';
       finalWidth = options.width;
       finalHeight = options.height;
+    } else if (templateInfo && templateInfo.sldSz) {
+      // Checked ahead of `options.layout`: mergeTemplate() always preserves
+      // the template's own <p:sldSz> untouched in the final package, so if a
+      // named `layout` preset (a coarse, generic guess) won the coordinate
+      // space here instead, shapes would be positioned for one canvas size
+      // while PowerPoint renders the merged slide at another. Only an
+      // explicit numeric `options.width`/`options.height` above is treated
+      // as a deliberate, unambiguous override of the template's size.
+      if (options.layout) {
+        console.warn(
+          `dom-to-pptx: \`options.layout\` ("${options.layout}") was provided together with \`template\` — ignoring ` +
+            "it in favor of the template's own declared slide size, since the final PPTX always keeps the " +
+            "template's real <p:sldSz>. Pass explicit `options.width`/`options.height` instead if you deliberately " +
+            'want the rendered coordinate space to differ from the template.'
+        );
+      }
+      // Match the template's own declared slide size so shapes line up 1:1
+      // with the real master/layout background it provides. This only
+      // determines the coordinate space PptxGenJS renders into here — the
+      // template's presentation.xml (and its actual <p:sldSz>) is preserved
+      // untouched by the merge step later on.
+      pptx.defineLayout({ name: 'TEMPLATE', width: templateInfo.sldSz.width, height: templateInfo.sldSz.height });
+      pptx.layout = 'TEMPLATE';
+      finalWidth = templateInfo.sldSz.width;
+      finalHeight = templateInfo.sldSz.height;
     } else if (options.layout) {
       pptx.layout = options.layout;
       // Map standard layouts for internal scale calculation if possible,
@@ -59889,12 +60987,37 @@
     let slideIndex = 0;
     const slideAnimations = {};
     const slideTransitions = {};
-    for (const el of elements) {
+    const slideBaseLayouts = [];
+    const resolvedRoots = []; // plain elements/selectors, unwrapped from any {element, baseLayout} descriptor
+    for (const item of elements) {
+      // Each entry is either an element/selector (existing behavior) or a
+      // {element, baseLayout} descriptor picking which template layout that
+      // slide is based on. Detected via `.nodeType` rather than `instanceof
+      // Element` so this also works for plain selector strings and across
+      // realms (jsdom in tests, a real browser, a puppeteer page).
+      const isDescriptor = item != null && typeof item === 'object' && !item.nodeType && 'element' in item;
+      const el = isDescriptor ? item.element : item;
+      const baseLayout = isDescriptor ? item.baseLayout : undefined;
+
       const root = typeof el === 'string' ? document.querySelector(el) : el;
       if (!root) {
         console.warn('Element not found, skipping slide:', el);
         continue;
       }
+
+      if (baseLayout && !options.template) {
+        console.warn(
+          `dom-to-pptx: slide specifies baseLayout "${baseLayout}" but no \`template\` option was provided — ignoring.`
+        );
+      }
+      // Validate eagerly (per slide) so a bad layout name is reported
+      // against the slide that requested it, rather than only surfacing
+      // once at the very end during the template merge step.
+      if (templateInfo) {
+        resolveLayout(templateInfo, baseLayout, options.defaultBaseLayout);
+      }
+      slideBaseLayouts.push(baseLayout);
+      resolvedRoots.push(root);
 
       const transition = extractTransitionFromElement(root);
       if (transition) {
@@ -59958,7 +61081,7 @@
 
     if (options.autoEmbedFonts !== false) {
       // A. Scan DOM for used font families
-      const usedFamilies = getUsedFontFamilies(elements);
+      const usedFamilies = getUsedFontFamilies(resolvedRoots);
 
       // B. Scan CSS for URLs matches (each carries weight+style now)
       const detectedFonts = await getAutoDetectedFonts(usedFamilies);
@@ -60008,14 +61131,15 @@
       );
     }
 
+    // The embedder instance is created whenever there are fonts to embed,
+    // regardless of `options.template` — addFont() only fetches/converts font
+    // data into `embedder.fonts`, it doesn't touch a zip yet. When a template
+    // is set, that in-memory font list is handed to mergeTemplate() below
+    // instead of being written into the (discarded) intermediate package, so
+    // the exact same fetch/EOT-conversion logic is reused either way.
+    let embedder = null;
     if (fontsToEmbed.length > 0) {
-      // Generate initial PPTX
-      const initialBlob = await pptx.write({ outputType: 'blob' });
-
-      // Load into Embedder
-      const zip = await JSZip.loadAsync(initialBlob);
-      const embedder = new PPTXEmbedFonts();
-      await embedder.loadZip(zip);
+      embedder = new PPTXEmbedFonts();
 
       // Fetch and Embed Concurrently. Track success/failure per (family,variant)
       // so we can print a structured summary at the end — a silent no-op on
@@ -60047,13 +61171,7 @@
               })
             );
 
-            await embedder.addFont(
-              fontCfg.name,
-              subsets,
-              options.woff2WasmUrl,
-              undefined,
-              fontCfg.variant || 'regular'
-            );
+            await embedder.addFont(fontCfg.name, subsets, options.woff2WasmUrl, undefined, fontCfg.variant || 'regular');
             embedResults.push({ label, ok: true });
           } catch (e) {
             const reason = e && e.message ? e.message : String(e);
@@ -60084,16 +61202,25 @@
           console.error(`  - ${r.label}: ${r.reason}`);
         }
       }
+    }
 
+    if (fontsToEmbed.length > 0 && !options.template) {
+      // No template: fonts are embedded directly into the generated package,
+      // exactly as before this feature existed.
+      const initialBlob = await pptx.write({ outputType: 'blob' });
+      const zip = await JSZip.loadAsync(initialBlob);
+      await embedder.loadZip(zip);
       await embedder.updateFiles();
       if (options.skipNormalize !== true) {
         await normalizePptxZip(zip, extendedOptions);
       }
       finalBlob = await embedder.generateBlob();
     } else {
-      // No fonts to embed — still re-zip with DEFLATE and strip dangling Overrides
-      // so Microsoft PowerPoint accepts the file (PptxGenJS leaves both issues
-      // unresolved on its own; see 错误诊断.md).
+      // No fonts to embed, OR a template is set (in which case fonts — if
+      // any — are merged into the *template's* presentation.xml below rather
+      // than this throwaway intermediate package). Still re-zip with DEFLATE
+      // and strip dangling Overrides so Microsoft PowerPoint accepts the file
+      // (PptxGenJS leaves both issues unresolved on its own; see 错误诊断.md).
       const initialBlob = await pptx.write({ outputType: 'blob' });
       if (options.skipNormalize === true) {
         finalBlob = initialBlob;
@@ -60106,6 +61233,21 @@
           compressionOptions: { level: 6 },
         });
       }
+    }
+
+    // 3b. Template Merge (optional): fold the generated slides — and any
+    // fetched/converted fonts — into the template package so they inherit
+    // its real theme/master/layout background. Runs after normalization so
+    // the merge only ever handles a single, already-valid PptxGenJS package
+    // shape.
+    if (options.template) {
+      finalBlob = await mergeTemplate({
+        templateInfo,
+        generatedZip: await JSZip.loadAsync(finalBlob),
+        slideAssignments: slideBaseLayouts,
+        defaultLayoutName: options.defaultBaseLayout,
+        fontsToEmbed: embedder ? embedder.fonts : [],
+      });
     }
 
     // 4. Output Handling
@@ -60216,7 +61358,7 @@
       }
 
       // Prepare the item. If it needs async work, it returns a 'job'
-      const result = prepareRenderItem(node, { ...layoutConfig}, order, pptx, currentSortKey, nodeStyle, {
+      const result = prepareRenderItem(node, { ...layoutConfig, root }, order, pptx, currentSortKey, nodeStyle, {
         ...globalOptions,
         _inheritedOpacity: parentOpacity,
         _inheritedAnimation: inheritedAnimation,
@@ -60268,11 +61410,26 @@
     });
 
     // 4. Add to Slide
+    const { lang } = globalOptions;
     for (let i = 0; i < finalQueue.length; i++) {
       const item = finalQueue[i];
-      const transportVal = `__z_${i}__dom_${item.domOrder}__type_${item.type}`;
+      let transportVal = `__z_${i}__dom_${item.domOrder}__type_${item.type}`;
+      if (item.borderLine) {
+        const lineStr = `${item.borderLine.color || ''}_${item.borderLine.width || 1}_${item.borderLine.dashType || 'solid'}_${item.prstGeom || ''}`;
+        transportVal += `__b_${lineStr}`;
+      }
+      if (typeof item.opacity === 'number' && item.opacity < 1 && item.opacity >= 0) {
+        transportVal += `__a_${Math.round(item.opacity * 100000)}`;
+      }
       item.options.altText = transportVal;
       item.options.objectName = transportVal;
+
+      // PptxGenJS passes a box's or cell's lang on to all of its text runs
+      if (lang) {
+        if (item.type === 'text') item.options.lang = lang;
+        if (item.type === 'table')
+          item.tableData.rows.forEach((row) => row.forEach((cell) => (cell.options.lang = lang)));
+      }
 
       if (item.type === 'shape') slide.addShape(item.shapeType, item.options);
       if (item.type === 'image') slide.addImage(item.options);
@@ -60346,7 +61503,10 @@
             // 4. Adjust alignment for Icons to prevent baseline clipping
             // (Applies to <i>, <span>, or standard icon classes)
             const tag = (clonedNode?.tagName || '').toLowerCase();
-            const className = typeof clonedNode.className === 'string' ? clonedNode.className : (clonedNode.className && clonedNode.className.baseVal) || '';
+            const className =
+              typeof clonedNode.className === 'string'
+                ? clonedNode.className
+                : (clonedNode.className && clonedNode.className.baseVal) || '';
             if (tag === 'i' || tag === 'span' || className.includes('fa-')) {
               // Flex center helps align the glyph exactly in the middle of the box
               // preventing top/bottom cropping due to line-height mismatches.
@@ -60598,7 +61758,7 @@ ${polygons}
     const borderTop = parseFloat(pseudoStyle.borderTopWidth) || 0;
     const borderBottom = parseFloat(pseudoStyle.borderBottomWidth) || 0;
 
-    const isTriangle = (w === 0 && h === 0) && (borderLeft > 0 || borderRight > 0) && (borderTop > 0 || borderBottom > 0);
+    const isTriangle = w === 0 && h === 0 && (borderLeft > 0 || borderRight > 0) && (borderTop > 0 || borderBottom > 0);
     if (isTriangle) {
       w = borderLeft + borderRight;
       h = borderTop + borderBottom;
@@ -60692,7 +61852,7 @@ ${polygons}
     return { left: x, top: y, width: w, height: h };
   }
 
-  function preparePseudoElementItem(node, pseudoType, hostRect, config, zIndex, domOrder, pptx, globalOptions = {}) {
+  function preparePseudoElementItem(node, pseudoType, hostRect, config, zIndex, domOrder, pptx) {
     const pseudoStyle = window.getComputedStyle(node, pseudoType);
     const content = pseudoStyle.content;
     const hasContent = content && content !== 'none' && content !== 'normal' && content !== '""';
@@ -60713,7 +61873,8 @@ ${polygons}
     const borderRight = parseFloat(pseudoStyle.borderRightWidth) || 0;
     const borderTop = parseFloat(pseudoStyle.borderTopWidth) || 0;
     const borderBottom = parseFloat(pseudoStyle.borderBottomWidth) || 0;
-    const isTriangle = (wPx === 0 && hPx === 0) && (borderLeft > 0 || borderRight > 0) && (borderTop > 0 || borderBottom > 0);
+    const isTriangle =
+      wPx === 0 && hPx === 0 && (borderLeft > 0 || borderRight > 0) && (borderTop > 0 || borderBottom > 0);
 
     const isDisplayNone = pseudoStyle.display === 'none';
     const isVisible = !isDisplayNone && (hasContent || hasBg || hasBorder || hasGradient || isTriangle);
@@ -60723,7 +61884,9 @@ ${polygons}
     const rect = getPseudoElementRect(hostRect, pseudoStyle);
     if (!rect) {
       if (isVisible) {
-        console.warn(`dom-to-pptx: Unsupported pseudo-element ${pseudoType} on ${getNodeSelector(node)} due to zero dimensions. Element dropped.`);
+        console.warn(
+          `dom-to-pptx: Unsupported pseudo-element ${pseudoType} on ${getNodeSelector(node)} due to zero dimensions. Element dropped.`
+        );
       }
       return null;
     }
@@ -60734,7 +61897,10 @@ ${polygons}
     const x = config.offX + (rect.left - config.rootX) * PX_TO_INCH * scale;
     const y = config.offY + (rect.top - config.rootY) * PX_TO_INCH * scale;
 
-    const rotation = getRotation(pseudoStyle.transform);
+    const rotationProps = getTransformProperties(pseudoStyle.transform);
+    const rotation = rotationProps.rotate;
+    const flipH = rotationProps.flipH;
+    const flipV = rotationProps.flipV;
 
     // 1. Handle CSS Border Triangle
     if (isTriangle) {
@@ -60752,6 +61918,8 @@ ${polygons}
               w,
               h,
               rotate: rotation,
+              ...(flipH && { flipH: true }),
+              ...(flipV && { flipV: true }),
             },
           },
           job: null,
@@ -60783,6 +61951,8 @@ ${polygons}
               w,
               h,
               rotate: rotation,
+              ...(flipH && { flipH: true }),
+              ...(flipV && { flipV: true }),
             },
           },
           job: null,
@@ -60872,7 +62042,16 @@ ${polygons}
       type: 'image',
       zIndex,
       domOrder,
-      options: { x, y, w, h, rotate: rotation, data: null },
+      options: {
+        x,
+        y,
+        w,
+        h,
+        rotate: rotation,
+        ...(flipH && { flipH: true }),
+        ...(flipV && { flipV: true }),
+        data: null,
+      },
     };
 
     const canvasJob = async () => {
@@ -60911,9 +62090,12 @@ ${polygons}
       const range = document.createRange();
       range.selectNode(node);
       const rect = range.getBoundingClientRect();
-      range.detach();
-
       const style = window.getComputedStyle(parent);
+      const fragments =
+        style.writingMode === 'horizontal-tb' && ['normal', 'nowrap'].includes(style.whiteSpace || 'normal')
+          ? measureTextFragments(node, 0, node.length)
+          : [];
+      range.detach();
       const widthPx = rect.width;
       const heightPx = rect.height;
       const unrotatedW = widthPx * PX_TO_INCH * config.scale;
@@ -60932,29 +62114,29 @@ ${polygons}
         }
       }
 
+      const textParts =
+        fragments.length > 1
+          ? fragments.map((fragment, index) => ({
+              text: node.data.slice(fragment.start, fragment.end).replace(/\s+/g, ' '),
+              options: index ? { ...textOpts, softBreakBefore: true } : textOpts,
+            }))
+          : [{ text: textContent, options: textOpts }];
+      const preserveLines = !!fragments[0]?.rect;
       return {
         items: [
           {
             type: 'text',
             zIndex: effectiveZIndex.concat([0, -1]),
             domOrder,
-            textParts: [
-              {
-                text: textContent,
-                options: textOpts,
-              },
-            ],
-            // Honor CSS white-space: a `nowrap`/`pre` element must not re-wrap in
-            // the exported slide (otherwise a single line measured in the browser
-            // can wrap in PowerPoint/LibreOffice due to font-metric differences).
+            textParts,
             options: {
               x,
               y,
               w: unrotatedW,
               h: unrotatedH,
               margin: 0,
-              autoFit: true,
-              wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
+              autoFit: !preserveLines,
+              wrap: !preserveLines && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
             },
           },
         ],
@@ -60999,7 +62181,10 @@ ${polygons}
     if (rect.width < 0.5 || rect.height < 0.5) return null;
 
     const parentSortKey = effectiveZIndex;
-    const rotation = getRotation(style.transform);
+    const transformProps = getTransformProperties(style.transform);
+    const rotation = transformProps.rotate;
+    const flipH = transformProps.flipH;
+    const flipV = transformProps.flipV;
     const writingModeVert = getWritingModeVert(style.writingMode, style.textOrientation);
     const elementOpacity = parseFloat(style.opacity);
     const localOpacity = isNaN(elementOpacity) ? 1 : elementOpacity;
@@ -61162,13 +62347,12 @@ ${polygons}
         // leaving the bullet anchored at the left margin while pushing text far to the right.
         const visualIndentPx = liRect.left - parentRect.left;
         const liPaddingLeft = parseFloat(liStyle.paddingLeft) || 0;
-        const extraIndentPx = Math.max(0, visualIndentPx - ulPaddingLeft) + (visualIndentPx <= ulPaddingLeft ? liPaddingLeft : 0);
+        const extraIndentPx =
+          Math.max(0, visualIndentPx - ulPaddingLeft) + (visualIndentPx <= ulPaddingLeft ? liPaddingLeft : 0);
 
         // A typical indentation level step in CSS is ~20px - 30px (e.g. 20px, 1.5rem, 2em).
         // We map extra horizontal indent into indentLevel: 0 (root), 1 (sub), up to 8 (PPTX limit).
-        const indentLevel = extraIndentPx > 10
-          ? Math.min(8, Math.max(1, Math.round(extraIndentPx / 20)))
-          : 0;
+        const indentLevel = extraIndentPx > 10 ? Math.min(8, Math.max(1, Math.round(extraIndentPx / 20))) : 0;
 
         if (bullet) {
           // Standard gap between bullet glyph and text (20pt scaled)
@@ -61320,7 +62504,16 @@ ${polygons}
         type: 'image',
         zIndex: parentSortKey.concat([0, -1]),
         domOrder,
-        options: { x, y, w, h, rotate: rotation, data: null },
+        options: {
+          x,
+          y,
+          w,
+          h,
+          rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
+          data: null,
+        },
       };
 
       const job = async () => {
@@ -61346,7 +62539,16 @@ ${polygons}
         type: 'image',
         zIndex: parentSortKey.concat([0, -1]),
         domOrder,
-        options: { data: null, x, y, w, h, rotate: rotation },
+        options: {
+          data: null,
+          x,
+          y,
+          w,
+          h,
+          rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
+        },
       };
 
       const job = async () => {
@@ -61389,20 +62591,162 @@ ${polygons}
       const objectFit = style.objectFit || 'fill';
       const objectPosition = style.objectPosition || '50% 50%';
 
+      // Detect if this image is clipped by an ancestor with overflow: hidden or by the slide root
+      let imgX = x;
+      let imgY = y;
+      let imgW = w;
+      let imgH = h;
+      let sizingCrop = null;
+
+      // Notice: For rotated elements, PowerPoint DrawingML evaluates <a:srcRect>
+      // in unrotated image coordinate space, whereas PowerPoint's bounding box
+      // scales the rendered texture to the <a:xfrm> box. Sizing crop is only applied
+      // when rotation is zero. When rotation != 0, negative offsets position the
+      // rotated shape naturally without texture distortion.
+      if (rotation === 0) {
+        const clippingAncestor = getClippingAncestor(node, config.root);
+        const clipElem = clippingAncestor || config.root;
+        if (clipElem) {
+          const clipStyle = window.getComputedStyle(clipElem);
+          const isClip =
+            clipElem === config.root ||
+            clipStyle.overflow === 'hidden' ||
+            clipStyle.overflow === 'clip' ||
+            clipStyle.overflowX === 'hidden' ||
+            clipStyle.overflowX === 'clip' ||
+            clipStyle.overflowY === 'hidden' ||
+            clipStyle.overflowY === 'clip';
+
+          if (isClip) {
+            const clipRect = clipElem.getBoundingClientRect();
+            const cLeft = config.offX + (clipRect.left - config.rootX) * PX_TO_INCH * config.scale;
+            const cTop = config.offY + (clipRect.top - config.rootY) * PX_TO_INCH * config.scale;
+            const cW = clipRect.width * PX_TO_INCH * config.scale;
+            const cH = clipRect.height * PX_TO_INCH * config.scale;
+            const cRight = cLeft + cW;
+            const cBottom = cTop + cH;
+
+            const eLeft = x;
+            const eTop = y;
+            const eRight = x + w;
+            const eBottom = y + h;
+
+            // Check if image overflows the clipping container
+            const intLeft = Math.max(cLeft, eLeft);
+            const intTop = Math.max(cTop, eTop);
+            const intRight = Math.min(cRight, eRight);
+            const intBottom = Math.min(cBottom, eBottom);
+
+            const visW = intRight - intLeft;
+            const visH = intBottom - intTop;
+
+            const eps = 0.005; // ~0.5px tolerance
+            if (
+              visW > eps &&
+              visH > eps &&
+              (visW < w - eps || visH < h - eps || eLeft < cLeft - eps || eTop < cTop - eps)
+            ) {
+              // Image partially outside clipped container: crop to visible intersection
+              imgX = intLeft;
+              imgY = intTop;
+              sizingCrop = {
+                type: 'crop',
+                x: intLeft - eLeft,
+                y: intTop - eTop,
+                w: visW,
+                h: visH,
+              };
+            }
+          }
+        }
+      }
+
+      const imgFilter = style.filter || 'none';
       const item = {
         type: 'image',
         zIndex: parentSortKey.concat([0, -1]),
         domOrder,
-        options: { x, y, w, h, rotate: rotation, data: null },
+        opacity: safeOpacity,
+        options: {
+          x: imgX,
+          y: imgY,
+          w: imgW,
+          h: imgH,
+          rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
+          ...(safeOpacity < 1 && { transparency: Math.round((1 - safeOpacity) * 100) }),
+          ...(sizingCrop && { sizing: sizingCrop }),
+          data: null,
+        },
       };
 
+      const imgItems = [item];
+
+      // PptxGenJS addImage does not support borders/lines directly.
+      // If the <img> has a uniform CSS border, pass it on the image item
+      // so pptx-normalizer can inject a native editable picture border (<a:ln>).
+      const imgBorderInfo = getBorderInfo(style, config.scale);
+      if (imgBorderInfo.type === 'uniform') {
+        const minDimension = Math.min(widthPx, heightPx);
+        let rawRadius = parseFloat(style.borderRadius) || 0;
+        const isPercentage = style.borderRadius && style.borderRadius.toString().includes('%');
+        let radiusPx = rawRadius;
+        if (isPercentage) {
+          radiusPx = (rawRadius / 100) * minDimension;
+        }
+        const isSquare = Math.abs(widthPx - heightPx) < 1;
+        const isFullyRound = radiusPx >= minDimension / 2;
+
+        let borderGeom = null;
+        if (isFullyRound && (isPercentage || isSquare)) {
+          borderGeom = 'ellipse';
+        } else if (radiusPx > 0) {
+          borderGeom = 'roundRect';
+        }
+
+        item.borderLine = imgBorderInfo.options;
+        if (borderGeom) {
+          item.prstGeom = borderGeom;
+        }
+      } else if (imgBorderInfo.type === 'composite') {
+        const borderRadiusValue = parseFloat(style.borderRadius) || 0;
+        const borderSvgData = generateCompositeBorderSVG(widthPx, heightPx, borderRadiusValue, imgBorderInfo.sides);
+        if (borderSvgData) {
+          imgItems.push({
+            type: 'image',
+            zIndex: parentSortKey.concat([0, 0]),
+            domOrder,
+            options: {
+              data: borderSvgData,
+              x,
+              y,
+              w,
+              h,
+              rotate: rotation,
+              ...(flipH && { flipH: true }),
+              ...(flipV && { flipV: true }),
+            },
+          });
+        }
+      }
+
       const job = async () => {
-        const processed = await getProcessedImage(node.src, widthPx, heightPx, radii, objectFit, objectPosition);
+        const processed = await getProcessedImage(
+          node.src,
+          widthPx,
+          heightPx,
+          radii,
+          objectFit,
+          objectPosition,
+          1,
+          imgFilter
+        );
         if (processed) item.options.data = processed;
         else item.skip = true;
       };
 
-      return { items: [item], job, stopRecursion: true };
+      return { items: imgItems, job, stopRecursion: true };
     }
 
     // --- ASYNC JOB: Icons and Other Elements ---
@@ -61411,7 +62755,16 @@ ${polygons}
         type: 'image',
         zIndex: parentSortKey.concat([0, -1]),
         domOrder,
-        options: { x, y, w, h, rotate: rotation, data: null },
+        options: {
+          x,
+          y,
+          w,
+          h,
+          rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
+          data: null,
+        },
       };
       const job = async () => {
         const pngData = await elementToCanvasImage(node, widthPx, heightPx);
@@ -61449,7 +62802,16 @@ ${polygons}
         type: 'image',
         zIndex: parentSortKey.concat([-Infinity]),
         domOrder,
-        options: { data: shapeSvg, x, y, w, h, rotate: rotation },
+        options: {
+          data: shapeSvg,
+          x,
+          y,
+          w,
+          h,
+          rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
+        },
       });
     }
 
@@ -61466,7 +62828,16 @@ ${polygons}
         type: 'image',
         zIndex: parentSortKey.concat([0, -1]),
         domOrder,
-        options: { x, y, w, h, rotate: rotation, data: null },
+        options: {
+          x,
+          y,
+          w,
+          h,
+          rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
+          data: null,
+        },
       };
 
       bgJob = async () => {
@@ -61511,7 +62882,9 @@ ${polygons}
     const isText = isTextContainerCached(node, globalOptions._textContainerCache);
 
     if (isText) {
-      const textParts = collectTextParts(node, style, config.scale, null, true, inheritedOpacity);
+      const lineFlow =
+        !rotation && !writingModeVert && ['normal', 'nowrap'].includes(style.whiteSpace || 'normal') ? {} : null;
+      const textParts = collectTextParts(node, style, config.scale, null, true, inheritedOpacity, lineFlow);
 
       if (textParts.length > 0) {
         let align = style.textAlign || 'left';
@@ -61553,10 +62926,10 @@ ${polygons}
           padding[0] * 72, // top
           padding[1] * 72, // right
           padding[2] * 72, // bottom
-          padding[3] * 72  // left
+          padding[3] * 72 // left
         );
 
-        textPayload = { text: textParts, align, valign, margin };
+        textPayload = { text: textParts, align, valign, margin, preserveLines: !!lineFlow?.rect };
       }
     }
 
@@ -61570,11 +62943,23 @@ ${polygons}
           bl: parseFloat(style.borderBottomLeftRadius) || 0,
         };
 
+        const bgFilter = style.filter || 'none';
         const bgItem = {
           type: 'image',
+          opacity: safeOpacity,
           zIndex: parentSortKey.concat([-Infinity]),
           domOrder,
-          options: { x, y, w, h, rotate: rotation, data: null },
+          options: {
+            x,
+            y,
+            w,
+            ...(safeOpacity < 1 && { transparency: Math.round((1 - safeOpacity) * 100) }),
+            h,
+            rotate: rotation,
+            ...(flipH && { flipH: true }),
+            ...(flipV && { flipV: true }),
+            data: null,
+          },
         };
         items.push(bgItem);
 
@@ -61585,7 +62970,9 @@ ${polygons}
             heightPx,
             radii,
             style.backgroundSize || 'cover',
-            style.backgroundPosition || '50% 50%'
+            style.backgroundPosition || '50% 50%',
+            1,
+            bgFilter
           );
           if (processed) bgItem.options.data = processed;
           else bgItem.skip = true;
@@ -61626,6 +63013,8 @@ ${polygons}
               w: w + padIn * 2,
               h: h + padIn * 2,
               rotate: rotation,
+              ...(flipH && { flipH: true }),
+              ...(flipV && { flipV: true }),
             },
           });
         }
@@ -61645,9 +63034,11 @@ ${polygons}
             align: textPayload.align,
             valign: textPayload.valign,
             rotate: rotation,
+            ...(flipH && { flipH: true }),
+            ...(flipV && { flipV: true }),
             margin: textPayload.margin,
-            wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
-            autoFit: true,
+            wrap: !textPayload.preserveLines && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
+            autoFit: !textPayload.preserveLines,
             vert: writingModeVert,
             ...(writingModeVert && { textDirection: mapVertToTextDirection(writingModeVert) }),
           },
@@ -61666,17 +63057,10 @@ ${polygons}
         );
         items.push(...borderItems);
       }
-    } else if (
-      (bgColorObj.hex && !isImageWrapper) ||
-      hasUniformBorder ||
-      hasCompositeBorder ||
-      hasShadow ||
-      textPayload ||
-      customShapeName
-    ) {
+    } else if (bgColorObj.hex || hasUniformBorder || hasCompositeBorder || hasShadow || textPayload || customShapeName) {
       const finalAlpha = safeOpacity * bgColorObj.opacity;
       const transparency = (1 - finalAlpha) * 100;
-      const useSolidFill = (bgColorObj.hex && !isImageWrapper) || customShapeName;
+      const useSolidFill = bgColorObj.hex || customShapeName;
 
       if (hasPartialBorderRadius && useSolidFill && !textPayload && !customShapeName) {
         const shapeSvg = generateCustomShapeSVG(widthPx, heightPx, bgColorObj.hex, bgColorObj.opacity, {
@@ -61690,7 +63074,16 @@ ${polygons}
           type: 'image',
           zIndex: parentSortKey.concat([-Infinity]),
           domOrder,
-          options: { data: shapeSvg, x, y, w, h, rotate: rotation },
+          options: {
+            data: shapeSvg,
+            x,
+            y,
+            w,
+            h,
+            rotate: rotation,
+            ...(flipH && { flipH: true }),
+            ...(flipV && { flipV: true }),
+          },
         });
       } else {
         const shapeOpts = {
@@ -61699,6 +63092,8 @@ ${polygons}
           w,
           h,
           rotate: rotation,
+          ...(flipH && { flipH: true }),
+          ...(flipV && { flipV: true }),
           ...(useSolidFill && {
             fill: { color: bgColorObj.hex || 'FFFFFF', transparency: transparency },
           }),
@@ -61739,11 +63134,13 @@ ${polygons}
             w,
             h,
             rotate: rotation,
+            ...(flipH && { flipH: true }),
+            ...(flipV && { flipV: true }),
             align: textPayload.align,
             valign: textPayload.valign,
             margin: textPayload.margin,
-            wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
-            autoFit: true,
+            wrap: !textPayload.preserveLines && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
+            autoFit: !textPayload.preserveLines,
             vert: writingModeVert,
             ...(writingModeVert && { textDirection: mapVertToTextDirection(writingModeVert) }),
           };
@@ -61772,7 +63169,16 @@ ${polygons}
             type: 'image',
             zIndex: parentSortKey.concat([-5e5]),
             domOrder,
-            options: { data: borderSvgData, x, y, w, h, rotate: rotation },
+            options: {
+              data: borderSvgData,
+              x,
+              y,
+              w,
+              h,
+              rotate: rotation,
+              ...(flipH && { flipH: true }),
+              ...(flipV && { flipV: true }),
+            },
           });
         }
       }
@@ -61788,9 +63194,7 @@ ${polygons}
         config,
         parentSortKey.concat([-1e6]),
         domOrder,
-        pptx,
-        globalOptions
-      );
+        pptx);
       if (pseudoBeforeRes?.item) items.unshift(pseudoBeforeRes.item);
       if (pseudoBeforeRes?.job) pseudoJobs.push(pseudoBeforeRes.job);
 
@@ -61801,9 +63205,7 @@ ${polygons}
         config,
         parentSortKey.concat([0, Infinity]),
         domOrder,
-        pptx,
-        globalOptions
-      );
+        pptx);
       if (pseudoAfterRes?.item) items.push(pseudoAfterRes.item);
       if (pseudoAfterRes?.job) pseudoJobs.push(pseudoAfterRes.job);
     }
@@ -62154,7 +63556,7 @@ ${polygons}
         let style;
         try {
           style = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(el) : null;
-        } catch (e) {
+        } catch {
           style = null;
         }
         if (!style) {
@@ -62299,5 +63701,6 @@ ${polygons}
 
   exports.applyBrowserAnimations = applyBrowserAnimations;
   exports.exportToPptx = exportToPptx;
+  exports.getTemplateLayouts = getTemplateLayouts;
 
 }));

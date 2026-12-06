@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 import hashlib
 import json
 import ntpath
@@ -16,7 +17,11 @@ LARGE_TEXT = 12_000
 MIN_REPETITIONS = 3
 FORMATS = {"csv", "xlsx", "tsv", "json", "jsonl", "html", "pptx", "py", "sql", "md"}
 DATA_FORMATS = {"csv", "tsv", "json", "jsonl"}
-SKILLS = {"html-report", "presentation", "excel-to-pipeline", "datalake-query", "oracle-query", "ehub-query", "data-query-demo"}
+SKILLS = {"html-report", "presentation", "excel-to-pipeline", "datalake-query", "oracle-query", "ehub-query",
+          "asset-factory", "fast-anything", "file-organizer", "huashu-presentation", "karpathy-guidelines",
+          "web-api-discovery", "web-interface", "website-rebuild", "work-context-catalog"}
+SKILL_SLUG = r"[a-z0-9][a-z0-9-]{0,63}"
+SKILL_ROOT = re.compile(rf"(?:^|/)(?:\.claude/skills|standalone-skills|source/skills)/({SKILL_SLUG})(?:/|$)", re.I)
 STAGE_NAMES = {"python": "Python 처리", "query": "데이터 조회", "check": "테스트"}
 UNCHANGED = re.compile(r"^\s*(?:\[|<system-reminder>)?(?:file (?:unchanged|has not changed|hasn't changed)|unchanged since last read)", re.I)
 
@@ -46,18 +51,18 @@ def body_hash(text):
     return digest(text.replace("\r\n", "\n").rstrip("\n"))
 
 
-def invokes_review(command):
-    """Recognize only a direct invocation of this skill's documented runner."""
-    if not isinstance(command, str) or "review.py" not in command.lower():
-        return False
+def python_script(command):
+    """Only attribute the script argument, never a path in other arguments or echoed text."""
+    if not isinstance(command, str) or ".py" not in command.lower():
+        return "", []
     try:
         words = shlex.split(command.replace("\\", "/"))
     except ValueError:
-        return False
+        return "", []
     if words[:1] == ["&"]:
         words = words[1:]
     if not words or not re.fullmatch(r"(?:py|python(?:3(?:\.\d+)?)?)(?:\.exe)?", ntpath.basename(words[0]).lower()):
-        return False
+        return "", []
     index = 1
     while index < len(words):
         if words[index:index + 2] == ["-X", "utf8"]:
@@ -67,20 +72,23 @@ def invokes_review(command):
         else:
             break
     if index >= len(words):
-        return False
-    script = words[index].lower()
+        return "", []
+    return words[index].lower(), words[index + 1:]
+
+
+def invokes_review(command, parsed=None):
+    script, args = parsed if parsed is not None else python_script(command)
     roots = ("standalone-skills/workflow-review", "source/skills/workflow-review", ".claude/skills/workflow-review")
     if not any(("/" + script).endswith("/" + root + "/scripts/review.py") for root in roots) and script != "${claude_skill_dir}/scripts/review.py":
         return False
-    args = words[index + 1:]
-    if len(args) % 2 or any(k not in {"--scope", "--project", "--session-id", "--days"} for k in args[::2]):
+    if len(args) % 2 or any(k not in {"--scope", "--project", "--session-id", "--days", "--baseline-session"} for k in args[::2]):
         return False
     opts = dict(zip(args[::2], args[1::2]))
     return bool(opts.get("--project") and (opts.get("--session-id") or opts.get("--scope") in {"project", "session"}))
 
 
 def query_backend(command):
-    for slug in ("oracle-query", "datalake-query", "ehub-query", "data-query-demo"):
+    for slug in ("oracle-query", "datalake-query", "ehub-query"):
         if re.search(r"""(?:^|[/\s"'])""" + slug + r"/", command.lower().replace("\\", "/")):
             return slug
     return ""
@@ -134,6 +142,49 @@ class Task:
     unidentified: int = 0
     proof: str = ""
     seen_calls: set = field(default_factory=set)
+    last_failure: object = None
+    last_call: str = ""
+    skill_events: dict = field(default_factory=dict)
+
+
+def skill_key(name):
+    return "skill@" + digest(name).hex()
+
+
+def skill_path(value, *, directory=False):
+    if not isinstance(value, str):
+        return ""
+    path = value.replace("\\", "/").lower().rstrip("/")
+    if ".." in path.split("/"):
+        return ""
+    found = SKILL_ROOT.search(path)
+    if found:
+        tail = path[found.end():]
+        if directory and not tail:
+            return found[1]
+        if not directory and (tail == "skill.md" or tail.startswith(("scripts/", "references/", "source/skills/" + found[1] + "/"))):
+            return found[1]
+    return ""
+
+
+def skill_event(task, key, slug, kind, size=None):
+    if slug == "workflow-review":
+        task.audit = True
+    elif re.fullmatch(SKILL_SLUG, slug):
+        task.skill_events[key] = (skill_key(slug), kind, size, "pending" if size is None else "observed", None)
+
+
+def skill_attachment(row):
+    # Claude Code can inject a skill body separately from the small Skill receipt.
+    if row.get("type") != "user" or not row.get("isMeta"):
+        return None
+    message = row.get("message")
+    text = result_text(message.get("content")) if isinstance(message, dict) else ""
+    prefix = "Base directory for this skill: "
+    if not text.startswith(prefix):
+        return None
+    slug = skill_path(text[len(prefix):].split("\n", 1)[0].strip(), directory=True)
+    return (slug, len(text)) if slug else None
 
 
 def stage(task, value):
@@ -145,7 +196,7 @@ def stage(task, value):
             task.stages.append(value)
 
 
-def record_call(task, block, cwd):
+def record_call(task, block, cwd, timestamp=None):
     name = block.get("name")
     args = block.get("input")
     if not isinstance(name, str) or not isinstance(args, dict):
@@ -157,6 +208,7 @@ def record_call(task, block, cwd):
         if not all(x is None or type(x) in (str, int) for x in limits):
             return
         detail = limits
+        skill_event(task, block["id"], skill_path(args.get("file_path")), "read")
     elif name == "Skill":
         skill = args.get("skill")
         if not isinstance(skill, str):
@@ -164,11 +216,16 @@ def record_call(task, block, cwd):
         slug = skill.rsplit(":", 1)[-1]
         if slug == "workflow-review":
             task.audit = True
-        detail = "skill@" + digest(slug).hex()
+        detail = skill_key(slug)
+        skill_event(task, block["id"], slug, "invoke")
     elif name in {"Bash", "PowerShell"}:
-        if invokes_review(args.get("command")):
+        parsed = python_script(args.get("command"))
+        if invokes_review(None, parsed):
             task.audit = True
             return
+        script, _ = parsed
+        if "/scripts/" in script and script.endswith(".py"):
+            skill_event(task, block["id"], skill_path(script), "runner")
         detail = shell_stage(args.get("command"))
         if detail[0] == "query":
             backend = query_backend(args["command"])
@@ -186,7 +243,17 @@ def record_call(task, block, cwd):
         detail = mcp_query(name, args)
     if name != "Read":
         task.proof = ""
-    task.pending[block["id"]] = (name, path, ext, detail)
+    # Compare only sequential calls. Never keep raw commands in the review.
+    signature = None
+    if not task.pending and (name in {"Read", "Bash", "PowerShell"} or name.startswith("mcp__")):
+        try:
+            signature = digest(json.dumps([cwd, name, args], ensure_ascii=False, sort_keys=True))
+        except (ValueError, RecursionError):
+            pass
+    previous = task.last_failure
+    task.last_failure = None
+    task.last_call = block["id"]
+    task.pending[block["id"]] = (name, path, ext, detail, signature, previous, timestamp)
 
 
 def small_receipt(text):
@@ -199,27 +266,58 @@ def small_receipt(text):
     return obj if isinstance(obj, dict) else {}
 
 
-def record_result(task, block):
+def observed_ms(start, end):
+    """A recorded round trip includes scheduling. Do not infer CPU time or add parallel calls."""
+    if not all(isinstance(t, str) and len(t) <= 48 for t in (start, end)):
+        return None
+    try:
+        a, b = datetime.fromisoformat(start), datetime.fromisoformat(end)
+        if a.tzinfo and b.tzinfo and b >= a:
+            return round((b - a).total_seconds() * 1000)
+    except (ValueError, OverflowError):
+        pass
+    return None
+
+
+def record_result(task, block, timestamp=None):
     call_id = block.get("tool_use_id")
     call = task.pending.pop(call_id, None) if isinstance(call_id, str) else None
     if not call:
         return
-    name, path, ext, detail = call
+    name, path, ext, detail, signature, previous, start = call
     text = result_text(block.get("content"))
-    if block.get("is_error"):
+    source = "file" if name == "Read" else "mcp" if name.startswith("mcp__") else "shell"
+    receipt = small_receipt(text) if name in {"Bash", "PowerShell", "Skill"} or name.startswith("mcp__") else {}
+    status = receipt.get("status")
+    waiting = status in ("approval_required", "large_query_approval_required", "input_required", "needs_input")
+    failed = block.get("is_error") or receipt.get("isError") is True or status in ("failed", "error") or receipt.get("ok") is False
+    if call_id in task.skill_events:
+        linked, kind, _, _, _ = task.skill_events[call_id]
+        outcome = "waiting" if waiting else "failed" if failed else "partial" if status == "partial" or receipt.get("complete") is False else "observed"
+        task.skill_events[call_id] = (linked, kind, len(text), outcome,
+                                      None if waiting else observed_ms(start, timestamp))
+    if waiting:
         task.uncertain = True
         return
+    if failed:
+        task.uncertain = True
+        if signature and text and task.last_call == call_id:
+            failure = (signature, digest(text))
+            if previous == failure:
+                task.observations[digest(call_id)] = ("repeated_failure", len(text), source)
+            task.last_failure = failure
+        return
     if len(text) >= LARGE_TEXT and (name in {"Bash", "PowerShell"} or name.startswith("mcp__")):
-        task.observations[digest(call_id)] = ("large_data", len(text))
+        task.observations[digest(call_id)] = ("large_data", len(text), source)
     if name == "Read" and path and text:
         if UNCHANGED.match(text) or text.lstrip().startswith("<system-reminder>"):
             return
         key = (path, detail)
         fingerprint = digest(text)
         if task.reads.get(key) == fingerprint:
-            task.observations[digest(call_id)] = ("duplicate_read", len(text))
+            task.observations[digest(call_id)] = ("duplicate_read", len(text), source)
         elif ext in DATA_FORMATS and len(text) >= LARGE_TEXT:
-            task.observations[digest(call_id)] = ("large_data", len(text))
+            task.observations[digest(call_id)] = ("large_data", len(text), source)
         task.reads[key] = fingerprint
         if path in task.writes:
             # Read normally prefixes each line with its number and a tab.
@@ -238,8 +336,7 @@ def record_result(task, block):
     elif name == "Skill" and detail:
         stage(task, detail)
     elif name.startswith("mcp__") and name.rsplit("__", 1)[-1] in {"query_dataset", "execute_query", "run_sql"}:
-        receipt = small_receipt(text)
-        if receipt.get("ok") is False or receipt.get("complete") is False or receipt.get("isError") is True:
+        if receipt.get("ok") is False or receipt.get("complete") is False:
             task.uncertain = True
             return
         if receipt.get("complete") is True:
@@ -249,8 +346,7 @@ def record_result(task, block):
             task.proof = "조회 완료 응답"
     elif name in {"Bash", "PowerShell"} and detail:
         action, anchor = detail
-        receipt = small_receipt(text)
-        if receipt.get("ok") is False or receipt.get("complete") is False or receipt.get("status") in ("failed", "partial", "error", "approval_required"):
+        if receipt.get("ok") is False or receipt.get("complete") is False or status == "partial":
             task.uncertain = True
             return
         stage(task, action)
@@ -278,8 +374,10 @@ def finish(task, review):
         return
     owner = task.key or task.reference
     review["tasks"].add(owner)
-    for key, (kind, size) in task.observations.items():
-        review["observations"][owner, key] = kind, size, task.reference
+    for key, event in task.skill_events.items():
+        review["skill_events"][owner, digest(key)] = (*event[:4], task.reference, event[4])
+    for key, (kind, size, source) in task.observations.items():
+        review["observations"][owner, key] = kind, size, task.reference, source
     specific = any(s == "query" or s.startswith(("skill@", "write:")) or s in {"read:csv", "read:xlsx", "read:tsv", "read:sql"} for s in task.stages)
     skills = {s for s in task.stages if s.startswith("skill@")}
     # A known dataset or processing script is stronger evidence than a dated input name.
@@ -292,7 +390,7 @@ def finish(task, review):
 def analyze(rows, label):
     """Analyze one caller-scoped stream; only summarize() returns displayable fields."""
     label = label if isinstance(label, str) and re.fullmatch(r"S[0-9]{1,6}", label) else "S?"
-    review = {"observations": {}, "workflows": [], "usage": {},
+    review = {"observations": {}, "workflows": [], "usage": {}, "skill_events": {},
               "unidentified": 0, "tasks": set()}
     task = None
     seen_prompts = set()
@@ -303,11 +401,19 @@ def analyze(rows, label):
             if task:
                 task.reads.clear()
                 task.pending.clear()
+                task.last_failure = None
                 task.writes.clear()
                 task.uncertain = True
             continue
         msg = row.get("message")
-        if row.get("isMeta") or not isinstance(msg, dict):
+        if row.get("isMeta"):
+            attachment = skill_attachment(row)
+            if task and attachment:
+                slug, size = attachment
+                key = row.get("uuid")
+                skill_event(task, "meta:" + (key if isinstance(key, str) else str(len(task.skill_events))), slug, "body", size)
+            continue
+        if not isinstance(msg, dict):
             continue
         content = msg.get("content")
         blocks = [item for item in content if isinstance(item, dict)] if isinstance(content, list) else []
@@ -316,7 +422,7 @@ def analyze(rows, label):
             if results:
                 if task and not task.audit:
                     for item in results:
-                        record_result(task, item)
+                        record_result(task, item, row.get("timestamp"))
                 continue
             prompt = content if isinstance(content, str) else " ".join(b["text"] for b in blocks if isinstance(b.get("text"), str))
             if not prompt.strip():
@@ -329,6 +435,9 @@ def analyze(rows, label):
             finish(task, review)
             task = Task(f"{label}/T{len(review['tasks']) + 1}", key)
             task.audit = bool(re.match(r"\s*(?:/workflow-review\b|<command-name>/workflow-review</command-name>)", prompt))
+            command = re.match(rf"\s*<command-name>/({SKILL_SLUG})</command-name>", prompt)
+            if command and command[1] in SKILLS:
+                skill_event(task, "slash", command[1], "invoke", 0)
         elif row.get("type") == "assistant":
             identifier = msg.get("id")
             if isinstance(identifier, str) and identifier:
@@ -353,7 +462,7 @@ def analyze(rows, label):
                     continue
                 task.seen_calls.add(call)
                 cwd = row.get("cwd")
-                record_call(task, block, cwd if isinstance(cwd, str) else "")
+                record_call(task, block, cwd if isinstance(cwd, str) else "", row.get("timestamp"))
     finish(task, review)
     return review
 
@@ -365,6 +474,60 @@ def stage_label(value, named_skills):
         action, ext = value.split(":")
         return f"{ext.upper()} " + {"read": "읽기", "write": "생성", "edit": "수정"}[action]
     return STAGE_NAMES.get(value, value)
+
+
+def skill_load(reviews, named_skills):
+    """Directly linked observations only. Never assign a whole turn to the last skill."""
+    events, totals = {}, {}
+    observations = {}
+    for review in reviews:
+        observations.update(review["observations"])
+        for key, event in review["skill_events"].items():
+            if key not in events or events[key][3] == "pending":
+                events[key] = event
+    for key, (skill, kind, size, outcome, reference, elapsed) in events.items():
+        item = totals.setdefault(skill, {"skill": named_skills.get(skill), "invocations": 0,
+            "runnerCalls": 0, "materialReads": 0, "materialChars": 0, "responseChars": 0,
+            "failures": 0, "evidence": []})
+        if reference not in item["evidence"] and len(item["evidence"]) < 2:
+            item["evidence"].append(reference)
+        metric = {"invoke": "invocations", "runner": "runnerCalls", "read": "materialReads", "body": "materialReads"}[kind]
+        item[metric] += 1
+        if elapsed is not None:
+            item["timedCalls"] = item.get("timedCalls", 0) + 1
+            if elapsed >= item.get("maxRoundTripMs", 0):
+                item.update(maxRoundTripMs=elapsed, slowestEvidence=reference)
+        item["materialChars" if kind in ("read", "body") else "responseChars"] += size or 0
+        if outcome != "observed":
+            field = "failures" if outcome == "failed" else outcome
+            item[field] = item.get(field, 0) + 1
+        review_kind = observations.get(key, (None,))[0]
+        if review_kind in ("duplicate_read", "repeated_failure"):
+            metric = "duplicateReads" if review_kind == "duplicate_read" else "repeatedFailures"
+            item[metric] = item.get(metric, 0) + 1
+            item.setdefault("_evidence", {}).setdefault(metric, reference)
+        if size and size >= LARGE_TEXT and outcome == "observed":
+            field = "largeMaterials" if kind in ("read", "body") else "largeResponses"
+            item[field] = item.get(field, 0) + 1
+            item.setdefault("_evidence", {}).setdefault(field, reference)
+    ordered = sorted(totals.values(), key=lambda r: -(r["materialChars"] + r["responseChars"]))
+    return {"skills": ordered[:12], "omitted": max(0, len(ordered) - 12)}
+
+
+def trial(load):
+    """A small change and a held-out check, never a claim of improvement."""
+    for metric, proposal in (
+        ("repeatedFailures", "같은 입력에서 같은 오류가 다시 나면 반복 실행 대신 원인과 수정할 입력을 먼저 안내합니다."),
+        ("duplicateReads", "변경되지 않은 같은 범위는 한 요청 안에서 다시 읽지 않고 직전 결과를 이용합니다."),
+        ("largeResponses", "전체 결과는 로컬에 보관하고 실행 응답에는 건수, 완료 여부, 파일 위치와 필요한 표본만 담습니다."),
+        ("largeMaterials", "항상 필요한 규칙을 남기고 특정 상황에서만 쓰는 예시는 해당 단계에서만 읽습니다."),
+    ):
+        for item in load["skills"]:
+            if item.get(metric):
+                return {"skill": item["skill"], "signal": metric, "observed": item[metric],
+                        "evidence": [item["_evidence"][metric]], "proposal": proposal,
+                        "validation": "제안에 쓰지 않은 유사 업무로 전후 비교합니다. 결과와 권한 보호를 유지하고 해당 지표가 개선된 경우만 채택합니다.",
+                        "status": "untested"}
 
 
 def summarize(reviews, installed=()):
@@ -385,7 +548,7 @@ def summarize(reviews, installed=()):
     tokens["unidentifiedAssistantRecords"] = unidentified
     findings = []
     installed = {name for name in installed if isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name)}
-    named_skills = {"skill@" + digest(s).hex(): s for s in SKILLS | installed}
+    named_skills = {skill_key(s): s for s in SKILLS | installed}
     for (steps, _, query_skills), occurrences in sorted(workflows.items(), key=lambda item: -len(item[1])):
         if len(occurrences) < MIN_REPETITIONS:
             continue
@@ -408,11 +571,23 @@ def summarize(reviews, installed=()):
                          "action": action, "evidenceBasis": sorted({proof for _, proof in occurrences.values()})})
         break
     for kind, action in (
+        ("repeated_failure", "같은 입력에서 같은 오류가 이어졌습니다. 원인이나 조건이 바뀌었는지 확인하고 재시도하세요."),
         ("duplicate_read", "같은 요청에서는 이미 읽은 범위를 활용하고 수정된 부분만 다시 확인하세요."),
         ("large_data", "자료 전체를 볼 필요가 있는지 확인하세요. 원문은 로컬에 두고 Python으로 필요한 항목이나 예시 5행만 전달할 수 있습니다."),
     ):
-        matching = [(size, ref) for candidate, size, ref in observations.values() if candidate == kind]
+        matching = [(size, ref, source) for candidate, size, ref, source in observations.values() if candidate == kind]
         if matching:
-            findings.append({"kind": kind, "count": len(matching), "evidence": list(dict.fromkeys(ref for _, ref in matching))[:3],
-                             "observedChars": sum(n for n, _ in matching), "action": action})
-    return {"findings": findings, "usage": tokens, "tasksReviewed": len(set().union(*(r["tasks"] for r in reviews)))}
+            by_source = defaultdict(int)
+            for size, _, source in matching:
+                by_source[source] += size
+            findings.append({"kind": kind, "count": len(matching), "evidence": list(dict.fromkeys(ref for _, ref, _ in matching))[:3],
+                             "observedChars": sum(by_source.values()), "charsBySource": dict(by_source), "action": action})
+    load = skill_load(reviews, named_skills)
+    result = {"findings": findings[:3], "usage": tokens, "tasksReviewed": len(set().union(*(r["tasks"] for r in reviews))),
+              "skillLoad": load}
+    candidate = trial(load)
+    for item in load["skills"]:
+        item.pop("_evidence", None)
+    if candidate:
+        result["experiment"] = candidate
+    return result

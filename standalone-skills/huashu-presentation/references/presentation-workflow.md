@@ -32,7 +32,7 @@ Huashu 원본의 참고 맥락 관찰과 대표 장 우선 제작 방식을 발�
 
 기본 발표 화면은 위아래로 넘겨 읽는 문서가 아니라 한 화면 한 장이다. 이전/다음 버튼, 좌우 키, 현재/전체 페이지 번호를 제공하고 전체 보기는 별도 버튼으로 연다. 인쇄에는 전체 장이 순서대로 들어가야 한다.
 
-`scripts/build_index.py`는 [원본 deck_index.html](../upstream/assets/deck_index.html)을 바탕으로 사용자 작업 폴더에 새 `index.html`을 만든다. 원본 파일은 변경하지 않고, 생성본에 첫 장으로 시작하는 동작과 한국어 버튼을 적용한다.
+`scripts/build_index.py`는 [원본 deck_index.html](../upstream/assets/deck_index.html)을 바탕으로 장별 HTML의 정적 사본을 담은 새 `index.html`을 만든다. 발표, 전체 보기와 인쇄에서 장 내부의 스크립트, 외부 서버 자원과 폼 전송을 제한한다. 발표 버튼은 그대로 동작한다. 장 원본을 고치면 새 출력 이름으로 다시 묶는다. 동적 차트는 정적 SVG나 로컬 이미지로 준비한다. 자동 이동과 사전 연결 태그를 제거하고 공유 ZIP에는 필요한 CSS, 이미지와 글꼴만 추가한다. 원본 파일은 수정하지 않는다.
 
 ```powershell
 python -X utf8 -B "<SKILL>/scripts/build_index.py" --slide "발표자료/slides/01.html" --slide "발표자료/slides/02.html" --output "발표자료/index.html"

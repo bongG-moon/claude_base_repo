@@ -38,14 +38,14 @@ python -X utf8 -B scripts/build-skill-packages.py --distribution-skill "최신 p
 새로 작성하는 제목, 소개와 안내에서 나열용 가운데점을 쓰지 않습니다. `글자와 도형, 표, 차트`처럼 쉼표나 연결 표현으로 쓰며, 코드와 식별자 및 공식 고유명은 유지합니다.
 
 - `company-agent-plugin/skills/*/SKILL.md`의 소스를 기준으로 목록을 자동 발견합니다. 이 소스 목록이 기본 설치 목록을 뜻하지는 않습니다. 각 항목은 `portable` 또는 이유가 있는 `harness-only`로 분류하며 새 항목을 조용히 누락하지 않습니다. `harness-only`는 개별 ZIP 제외 분류이고, 기본 설치 여부는 하네스 manifest가 결정합니다.
-- 하네스에 넣지 않는 독립 스킬은 `standalone-skills/<이름>`에 정본을 두고 카탈로그에 `standaloneOnly: true`, `distribution: portable`을 명시합니다. 조회 스킬 3개와 가상 조회 실습이 이 방식이며 하네스 설치에 자동 추가되지 않습니다. 정본이나 등록 정보가 없으면 ZIP 생성이 실패합니다.
+- 하네스에 넣지 않는 독립 스킬은 `standalone-skills/<이름>`에 정본을 두고 카탈로그에 `standaloneOnly: true`, `distribution: portable`을 명시합니다. 조회 스킬 3개가 이 방식이며 하네스 설치에 자동 추가되지 않습니다. 정본이나 등록 정보가 없으면 ZIP 생성이 실패합니다.
 - 조회 스킬의 공통 실행 코드는 `scripts/query_skills/query_core`에서 관리합니다. 변경 후 `python -X utf8 -B scripts/sync-query-skills.py`와 같은 명령의 `--check`를 먼저 실행한 뒤 ZIP을 생성합니다. 각 독립 스킬에는 전체 실행 코드가 들어가므로 다른 스킬 설치를 요구하지 않습니다. 동기화는 개인 접속 정보와 저장 쿼리를 읽거나 수정하지 않습니다.
-- 개별 업무 스킬은 `standalone-skills`의 독립형 지침과 코드, 참고자료를 사용합니다. Company 세션, CLI, 후크, 작업자 없이 사용할 수 있습니다. 기존 개별 스킬 15개의 기능과 배포 식별자는 유지하며 기본 하네스에서 빠졌다는 이유로 삭제하거나 축소하지 않습니다. 기존 플러그인의 기능 소스는 비교와 개별 배포에 필요한 원본으로 유지합니다.
+- 개별 업무 스킬은 `standalone-skills`의 독립형 지침과 코드, 참고자료를 사용합니다. Company 세션, CLI, 후크, 작업자 없이 사용할 수 있습니다. 가상 조회는 개발 테스트에서만 사용합니다. 기존 플러그인의 기능 소스는 비교와 개별 배포에 필요한 원본으로 유지합니다.
 - HTML/PPT는 같은 제작 엔진의 순수 모듈을 `packaging.runtimeModules`로 지정하여 ZIP에 함께 담습니다. 원본 엔진을 두 벌로 수정하지 않으며 빌드 시 정확한 원본 바이트를 포함합니다. 런처·정책·세션·후크 모듈은 포함하지 않습니다.
 - 독립 실행의 기준은 `skills_zip`의 전체 ZIP을 설치한 폴더입니다. 특히 HTML/PPT의 `standalone-skills` 원본 폴더에는 패키징할 때 넣는 공통 제작 모듈이 아직 없으므로 그 폴더나 SKILL.md만 복사한 상태를 완성된 실행 배포본으로 안내하지 않습니다.
 - `presentation`의 새 기본 경로는 자유 HTML과 공통 편집기입니다. 한 장씩 넘기고 문구와 개체를 수정한 뒤 새 HTML로 저장합니다. 공통 제작 모듈은 기존 job 및 참고 자료 호환에만 필요하며 새 HTML 제작 때 읽지 않습니다. `huashu-presentation`은 Huashu의 MIT 발표 기능을 선별한 별도 독립판입니다. 원본 전체 기능이나 같은 편집기를 제공한다고 설명하지 않습니다.
 - `company-agent`와 `self-learning`은 기본 하네스 내부 기능으로 개별 ZIP을 만들지 않습니다. `project-harness`와 이전 이름 `platform-mcp-builder`의 소스는 호환과 유지보수용으로 남기며 기본 하네스에 설치하거나 개별 ZIP으로 배포하지 않습니다. 제외 사유는 catalog의 `harnessOnly`와 HTML에서 확인합니다.
-- 개인 기억·지식의 독립판은 요청에 따라 범위를 선택한 Markdown 파일을 저장·조회합니다. 하네스의 자동 학습·적용·이력 저장소와 같은 기능이라고 설명하지 않습니다.
+- 개인 선호와 업무 지식은 독립판 `work-context-catalog`에서 기존 Markdown 파일을 저장하고 조회합니다. `personal-memory`와 `personal-knowledge`는 하네스용 원본만 유지하고 별도 ZIP을 만들지 않습니다. 하네스의 자동 학습·적용·이력 저장소와 같은 기능이라고 설명하지 않습니다.
 - Claude Code가 읽는 루트 SKILL.md에 실행 지침이 들어 있습니다. 자료 링크는 ZIP 안의 실제 경로로 연결하고, 실행 명령은 설치된 스킬 경로를 사용합니다. 이미 설치된 스킬이 요청한 기능을 제공하면 중복 설치하지 않아도 됩니다. 기본 하네스의 개인 절차 저장과 개별판의 MCP 제작처럼 범위가 다르면 해당 기능을 제공하는 개별판을 사용합니다.
 - 개인 기억·세션·인증 설정·캐시는 넣지 않습니다. 설정 변경이나 의존성 자동 설치도 하지 않습니다.
 

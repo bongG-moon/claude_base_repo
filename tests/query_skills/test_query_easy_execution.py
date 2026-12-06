@@ -75,9 +75,12 @@ class EasyQueryTests(unittest.TestCase):
         self.assertEqual(before,self.store.queries('demo')); connect.assert_not_called()
 
     def test_first_run_example_executes_and_missing_conditions_are_named_together(self):
-        guide = (ROOT / 'standalone-skills/data-query-demo/SKILL.md').read_text(encoding='utf-8')
+        guide = (ROOT / 'standalone-skills/oracle-query/SKILL.md').read_text(encoding='utf-8')
         command = next(line for line in guide.splitlines() if line.startswith('python ') and ' execute --id ' in line)
-        code, result = self.call(*shlex.split(command)[shlex.split(command).index('execute'):])
+        args = shlex.split(command)
+        # Supply the dates required by the synthetic database only.
+        code, result = self.call(*args[args.index('execute'):],
+                                 '--param', 'start_date=2026-10-01', '--param', 'end_date=2026-11-01')
         self.assertEqual(code, 0)
         self.assertTrue(result['complete'])
         self.assertGreater(result['savedRows'], 0)

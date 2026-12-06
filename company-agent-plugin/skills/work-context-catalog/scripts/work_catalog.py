@@ -125,7 +125,7 @@ def md_header(text, fallback):
 
 class Collector:
     def __init__(self, limits=None, include_sessions=True, include_intents=False, collect_knowledge=False,
-                 session_scope='account', since=None):
+                 session_scope='account', since=None, history=False):
         self.limits = dict(LIMITS, **(limits or {}))
         self.include_sessions = include_sessions
         self.session_scope = session_scope
@@ -144,6 +144,10 @@ class Collector:
         self.auto_discovery = False
         self.import_bytes = 0
         self._evidence = EvidenceStore(clean, no_links) if collect_knowledge and include_sessions else None
+        self.history = None
+        if history:
+            from work_account import History
+            self.history = History()
 
     def knowledge_evidence(self):
         if self._evidence is None:
@@ -224,6 +228,9 @@ class Collector:
                                 self.warnings['기본 제외 파일·폴더'] += 1
                                 continue
                             if entry.is_dir(follow_symlinks=False):
+                                if sessions_only and provider == 'Claude 세션' and entry.name.lower() == 'subagents':
+                                    self.session_stats['subagent_folders_excluded'] += 1
+                                    continue
                                 if depth < self.limits['depth']:
                                     pending.append((path, depth + 1))
                                 else:
@@ -243,6 +250,9 @@ class Collector:
                                 continue
                             origin = location(alias, path, root)
                             if suffix == '.jsonl':
+                                if self.history is not None and sessions_only:
+                                    # Claude directory keys can contain an entire home path.
+                                    origin['path'] = 'session-' + digest(path.relative_to(root).as_posix())[:16] + '.jsonl'
                                 self.read_session(path, origin)
                                 continue
                             if self.entries > self.limits['entries']:
@@ -305,6 +315,7 @@ class Collector:
         self.session_stats['files_scanned'] += 1
         session_id, events, intents, labels, tools = None, set(), [], set(), defaultdict(set)
         session_ids = set()
+        directories, pending_notes = set(), []
         projects = {origin['root']} if origin['root'].startswith('project-') else set()
         unmatched_cwd = False
         confirmed_cwd = False
@@ -375,13 +386,18 @@ class Collector:
                 if row.get('isSidechain') is True:
                     self.warnings['하위 작업자 세션 이벤트 제외'] += 1
                     continue
-                if row.get('isMeta') is True:
+                if row.get('isMeta') is True or (self.history is not None and
+                        (row.get('isCompactSummary') or row.get('isSynthetic') or row.get('isVisibleInTranscriptOnly'))):
                     flags['context'] = True
                     continue
                 cwd = row.get('cwd')
                 if row.get('type') in ('session_meta', 'turn_context') and isinstance(row.get('payload'), dict):
                     cwd = row['payload'].get('cwd', cwd)
                 if cwd:
+                    if self.history is not None and len(directories) < 2:
+                        directory = self.history.directory(cwd)
+                        if directory:
+                            directories.add(directory)
                     project = self.approved_project(cwd)
                     if self.session_scope == 'project' and not project:
                         self.session_skips['outside_or_mixed_project'] += 1
@@ -517,6 +533,8 @@ class Collector:
                             summary.update(id=digest(event_id + ':work:' + str(block_index)), ordinal=user_ordinal * 100 + block_index)
                             work_requests.append(sanitize_request(summary, clean))
                             current_requests.append(summary['id'])
+                        if self.history is not None and original_text.strip() == user_text:
+                            self.history.collect(pending_notes, row, user_text, event_id, line_number, current_requests)
                     else:
                         # Repeated envelopes refer to the same captured request.
                         prefix_ids = {digest(event_id + ':work:' + str(i)) for i in range(MAX_REQUESTS)}
@@ -557,6 +575,8 @@ class Collector:
         if tools and not flags['greeting'] and not flags['meaningful']:
             flags['ambiguous'] = True
         key = digest('session:' + session_id) if session_id else file_hash.hexdigest()
+        if self.history is not None:
+            self.history.accept(key, directories, pending_notes)
         if evidence:
             self._evidence.finish(evidence, key, partial[0])
         previous = self.session_flags.setdefault(key, dict.fromkeys(flags, False))
@@ -788,13 +808,15 @@ def remove_context_blocks(text):
     return text
 
 
-def discover_session_roots(collector, environ=None, home=None):
+def discover_session_roots(collector, environ=None, home=None, *, provider_filter='all'):
     environ = os.environ if environ is None else environ
     home = Path.home() if home is None else Path(home)
     collector.auto_discovery = True
     for provider, variable, default, children in (
             ('Claude 세션', 'CLAUDE_CONFIG_DIR', home / '.claude', ('projects',)),
             ('Codex 세션', 'CODEX_HOME', home / '.codex', ('sessions', 'archived_sessions'))):
+        if provider_filter == 'claude' and variable != 'CLAUDE_CONFIG_DIR':
+            continue
         value = environ.get(variable)
         base = Path(value) if value is not None else default
         # A configured root supersedes that provider's default even if unusable.
@@ -839,6 +861,12 @@ def write_products(output, catalog_bytes, report):
     (output / 'catalog.json').write_bytes(catalog_bytes)
     (output / '업무현황.html').write_text(page, encoding='utf-8', newline='\n')
     (output / '업무자산.md').write_text(markdown, encoding='utf-8', newline='\n')
+    if 'account_map' in report:
+        details = report['account_map']
+        review = {'version': 1, 'review_required': True, 'catalog_sha256': digest(catalog_bytes),
+                  'candidates': details['candidates'], 'session_ids': details['session_ids'],
+                  'partial': details['partial'], 'omitted': details['omitted']}
+        (output / '개인화후보.json').write_text(json.dumps(review, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def read_bounded(path, cap):
@@ -933,6 +961,8 @@ def main(argv=None):
         return focus(argv[1:])
     parser = argparse.ArgumentParser(description='업무 자산과 현재 사용자 세션 저장소를 로컬 집계합니다. 대화 원문은 기본 내보내지 않습니다.')
     parser.add_argument('--root', action='append', default=[])
+    parser.add_argument('--provider', choices=('claude', 'all'), default='claude',
+                        help='자동 탐색은 Claude Code만 사용합니다. all은 Codex 기록도 포함합니다.')
     parser.add_argument('--profile-root', action='append', default=[])
     parser.add_argument('--state-root', action='append', default=[])
     parser.add_argument('--catalog', action='append', default=[])
@@ -957,6 +987,8 @@ def main(argv=None):
         parser.error('프로젝트 세션 범위에는 업무 폴더 하나를 --root로 지정하세요. 기존 catalog 합산은 별도 실행입니다.')
     local_collection = bool(args.root or args.profile_root or args.state_root) or not args.catalog
     automatic = local_collection and args.include_sessions and not args.no_auto_sessions and not args.profile_root
+    account_history = automatic and not (args.root or args.state_root or args.catalog)
+    make_map = (account_history or args.session_scope == 'project') and args.include_sessions and not args.summary_only
     if not any((args.root, args.profile_root, args.state_root, args.catalog)) and not automatic:
         parser.error('읽을 폴더 또는 검토한 catalog.json을 지정하세요.')
     if args.include_intents and not args.include_sessions:
@@ -968,7 +1000,8 @@ def main(argv=None):
     if any(getattr(args, key) <= 0 for key in keys):
         parser.error('수집 상한은 1 이상의 정수로 지정하세요.')
     try:
-        output = new_destination(args.output or Path.cwd() / 'work-context-catalog' / 'outputs' /
+        base = Path.home() if account_history else Path.cwd()
+        output = new_destination(args.output or base / 'work-context-catalog' / 'outputs' /
                                  datetime.now().strftime('run-%Y%m%d-%H%M%S-%f'))
         evidence_path = new_destination(args.evidence_out) if args.evidence_out else None
         if evidence_path and (evidence_path == output or output in evidence_path.parents or evidence_path in output.parents):
@@ -977,16 +1010,28 @@ def main(argv=None):
         parser.error(str(exc))
     collector = Collector({key: getattr(args, key) for key in keys}, include_sessions=args.include_sessions,
                           include_intents=args.include_intents, collect_knowledge=collect_knowledge,
-                          session_scope=args.session_scope, since=args.modified_since.timestamp() if args.modified_since else None)
+                          session_scope=args.session_scope, since=args.modified_since.timestamp() if args.modified_since else None,
+                          history=make_map)
     for scope, roots in (('project', args.root), ('profile', args.profile_root), ('state', args.state_root)):
         for root in roots:
             collector.add_root(root, scope, sessions_only=(args.session_scope == 'project' and scope == 'profile'))
     if automatic:
-        discover_session_roots(collector)
+        discover_session_roots(collector, provider_filter=args.provider)
     for path in args.catalog:
         collector.add_catalog(path)
     result = collector.result()
+    if automatic:
+        result['coverage']['auto_provider'] = args.provider
     catalog_bytes = json.dumps(result, ensure_ascii=False, indent=2).encode('utf-8')
+    history_summary = {}
+    if make_map:
+        details = result['account_map'] = collector.history.build(result)
+        counts = Counter(note['kind'] for note in details['candidates'])
+        history_summary = {'provider': args.provider if automatic else 'explicit',
+            'history_status': 'partial' if details['partial'] else 'ready' if details['session_ids'] else 'empty',
+            'projects': details['project_count'], 'memory_candidates': counts['personal-memory'],
+            'knowledge_note_candidates': counts['personal-knowledge'], 'map_omitted': details['omitted'],
+            'review_file': str(output / '개인화후보.json')}
     analysis = None
     if collect_knowledge:
         from work_knowledge import analyze
@@ -1018,7 +1063,7 @@ def main(argv=None):
         'asset_examples': [{'title': a['title'], 'description': a['description'][:120], 'kind': a['kind']}
                            for a in result['assets'] if a['kind'] != 'configuration'][:8],
         'examples_are_partial': result['summary']['defined_assets'] > 8,
-        **knowledge_summary(analysis),
+        **knowledge_summary(analysis), **history_summary,
         'report': str(output / '업무현황.html'), 'markdown': str(output / '업무자산.md'), 'catalog': str(output / 'catalog.json')}, ensure_ascii=False))
     return 0
 

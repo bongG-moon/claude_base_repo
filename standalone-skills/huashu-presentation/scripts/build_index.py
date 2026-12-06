@@ -4,15 +4,45 @@ from pathlib import Path
 import argparse
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import re
+from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
 SKILL = Path(__file__).resolve().parents[1]
 
+# Apply before any slide bytes. Only the trusted outer shell runs JavaScript.
+POLICY = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'">"""
+
+
+class StaticChecks(HTMLParser):
+    """Keep direct-open ZIP slides free of refresh redirects and connection hints."""
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            value = (value or '').lower().strip()
+            if tag == 'meta' and key == 'http-equiv' and value == 'refresh':
+                raise ValueError('자동 이동 메타 태그를 제거하고 다시 만드세요.')
+            if tag == 'link' and key == 'rel' and set(value.split()) & {'dns-prefetch','preconnect','prefetch','prerender'}:
+                raise ValueError('외부 연결을 미리 여는 link 태그를 제거하세요.')
+
+
+def local_path(value):
+    if str(value).startswith(('\\\\', '//')) or re.match(r'^[a-zA-Z]+://', str(value)):
+        raise ValueError('네트워크 경로 대신 로컬 파일을 지정하세요.')
+    return Path(value).resolve()
+
+
+def static_slide(markup, name=None):
+    # srcdoc resolves relative URLs against the index, not the original slide.
+    # Install the trusted, encoded base before locking out all subsequent bases.
+    base = f'<base href="./{quote(name)}">' if name else ''
+    markup = re.sub(r'^\s*<!doctype\s+html\s*>', '', markup, count=1, flags=re.I)
+    return '<!doctype html><meta charset="utf-8">' + base + POLICY + markup
+
 
 def build(slides, output, width=1920, height=1080, title='발표자료', *, bundle=None, assets=()):
-    output = Path(output).resolve()
+    output = local_path(output)
     if output.exists():
         raise FileExistsError('기존 발표 화면을 덮어쓰지 않습니다. 새 출력 경로를 지정하세요.')
     if output.suffix.lower() not in {'.html','.htm'}:
@@ -20,22 +50,30 @@ def build(slides, output, width=1920, height=1080, title='발표자료', *, bund
     if width<320 or height<180:
         raise ValueError('실제 슬라이드 폭과 높이를 지정하세요.')
     items=[]
+    snapshots={}
     for value in slides:
-        source=Path(value).resolve(strict=True)
+        source=local_path(value)
         if not source.is_file() or source.suffix.lower() not in {'.html','.htm'} or not source.is_relative_to(output.parent):
             raise ValueError('각 슬라이드는 발표 화면 폴더 안의 로컬 HTML이어야 합니다.')
-        items.append({'file':source.relative_to(output.parent).as_posix(),'label':html.escape(source.stem)})
+        name = source.relative_to(output.parent).as_posix()
+        snapshots[name] = source.read_text(encoding='utf-8-sig')
+        checks = StaticChecks()
+        checks.feed(snapshots[name])
+        checks.close()
+        items.append({'file':name,'label':html.escape(source.stem)})
     if not items:
         raise ValueError('--slide로 최소 한 장을 지정하세요.')
     if assets and not bundle:
         raise ValueError('--asset은 공유용 --bundle을 지정할 때 사용하세요.')
     files = {item['file'] for item in items}
     if bundle:
-        bundle = Path(bundle).resolve()
+        bundle = local_path(bundle)
         if bundle.suffix.lower() != '.zip' or bundle.exists():
             raise ValueError('--bundle은 새 .zip 파일로 지정하세요.')
         for asset in assets:
-            path = Path(asset).resolve(strict=True)
+            path = local_path(asset)
+            if path.suffix.lower() not in {'.css','.png','.jpg','.jpeg','.gif','.webp','.avif','.svg','.woff','.woff2','.ttf','.otf'}:
+                raise ValueError('공유 자원은 CSS, 이미지 또는 글꼴만 지정하세요.')
             if not path.is_file() or not path.is_relative_to(output.parent) or path == output:
                 raise ValueError('공유 자원은 발표 폴더 안의 파일을 지정하세요.')
             files.add(path.relative_to(output.parent).as_posix())
@@ -45,10 +83,6 @@ def build(slides, output, width=1920, height=1080, title='발표자료', *, bund
     if hashlib.sha256(original.read_bytes()).hexdigest()!=expected:
         raise ValueError('보존된 Huashu 모음 화면의 해시가 출처 기록과 다릅니다.')
     source=original.read_text(encoding='utf-8')
-    manifest=json.dumps(items,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e')
-    source,count=re.subn(r'window\.DECK_MANIFEST\s*=\s*\[.*?\];',lambda _:f'window.DECK_MANIFEST = {manifest};',source,count=1,flags=re.S)
-    if count!=1:
-        raise ValueError('원본의 슬라이드 목록 위치를 찾지 못했습니다.')
     source=source.replace('window.DECK_WIDTH = 1920;',f'window.DECK_WIDTH = {width};')
     source=source.replace('window.DECK_HEIGHT = 1080;',f'window.DECK_HEIGHT = {height};')
     source=source.replace('// window.DECK_OVERVIEW = \'grid\';',"window.DECK_OVERVIEW = 'grid';")
@@ -62,7 +96,9 @@ def build(slides, output, width=1920, height=1080, title='발표자료', *, bund
         '<button type="button" class="nav-zone right" id="navR" aria-label="다음 장">다음</button>')
     source=source.replace('<script>', '<script>\n// Korean presentation adapter: default to one visible slide.\nif (!/^#\\d+$/.test(location.hash)) history.replaceState(null, "", "#1");',1)
     source=source.replace("const card = document.createElement('div');", "const card = document.createElement('button'); card.type = 'button';")
-    source=source.replace("ifr.src = item.file;", "ifr.tabIndex = -1; ifr.setAttribute('aria-hidden','true'); ifr.loading = 'lazy'; ifr.src = item.file;")
+    source=source.replace("ifr.src = item.file;", "ifr.tabIndex = -1; ifr.setAttribute('aria-hidden','true'); ifr.loading = 'lazy'; showStatic(ifr, item);")
+    source=source.replace("if (frame.getAttribute('src') !== deck[idx].file) frame.src = deck[idx].file;",
+                          "if (frame.dataset.slide !== deck[idx].file) showStatic(frame, deck[idx]);")
     source=source.replace('id="overviewBtn">전체 보기</button>', 'id="overviewBtn">전체 보기</button><button class="overview-btn print-btn" id="printDeck">전 장 인쇄</button>')
     source=source.replace('<div class="print-stack"', '<p id="printNotice">발표 화면에서 ‘전 장 인쇄’를 선택하면 모든 장이 준비된 뒤 인쇄할 수 있습니다.</p><div class="print-stack"')
     source=source.replace("if (e.key === 'p' || e.key === 'P') { window.print(); return; }",
@@ -82,7 +118,7 @@ def build(slides, output, width=1920, height=1080, title='발표자료', *, bund
         const frame = document.createElement('iframe');
         frame.onload = resolve;
         frame.onerror = reject;
-        frame.src = item.file;
+        showStatic(frame, item);
         printStack.appendChild(frame);
       })));
       document.body.classList.add('print-ready');
@@ -114,6 +150,24 @@ body[data-mode="present"] #ov-grid,body[data-mode="present"] #ov-gallery{{displa
 body.print-ready #printStack{{display:block!important}}.print-stack iframe{{width:{width}px;height:{height}px;break-after:page}}}}
 </style>'''
     source=source.replace('</head>',overrides+'\n</head>',1)
+    # Never load the original files into a frame, even after an on-disk edit.
+    # Same-origin permits file:// images and styles; no scripts or forms.
+    if source.count('showStatic(') != 3:
+        raise ValueError('발표, 전체 보기, 인쇄 화면의 안전 설정을 확인할 수 없습니다.')
+    documents = {name:static_slide(raw,name) for name,raw in snapshots.items()}
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e')
+    payload = 'window.DECK_MANIFEST = ' + encode(items) + ';\nconst documents = ' + encode(documents) + ';' + """
+function showStatic(frame, item) {
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.setAttribute('inert', '');
+  frame.dataset.slide = item.file;
+  frame.srcdoc = documents[item.file];
+}"""
+    source,count=re.subn(r'window\.DECK_MANIFEST\s*=\s*\[.*?\];',lambda _:payload,source,count=1,flags=re.S)
+    if count!=1:
+        raise ValueError('원본의 슬라이드 목록 위치를 찾지 못했습니다.')
     output.parent.mkdir(parents=True,exist_ok=True)
     with output.open('x',encoding='utf-8',newline='\n') as destination:
         destination.write(source)
@@ -121,9 +175,12 @@ body.print-ready #printStack{{display:block!important}}.print-stack iframe{{widt
         bundle.parent.mkdir(parents=True,exist_ok=True)
         with ZipFile(bundle,'x',ZIP_DEFLATED) as archive:
             for name in sorted(files | {output.name}):
-                archive.write(output.parent/name,name)
+                if name in snapshots:
+                    archive.writestr(name,static_slide(snapshots[name]))
+                else:
+                    archive.write(output.parent/name,name)
     return {'ok':True,'outputPath':str(output),'bundlePath':str(bundle) if bundle else None,'slideCount':len(items),'defaultView':'one-slide',
-        'upstreamSourceModified':False,'visualReview':'not_verified',
+        'upstreamSourceModified':False,'visualReview':'not_verified','slideScripts':False,
         'features':['previous/next buttons','left/right keys','page counter','separate overview','all-slide print']}
 
 

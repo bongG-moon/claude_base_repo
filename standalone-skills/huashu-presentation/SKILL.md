@@ -9,6 +9,8 @@ description: Huashu 방식이나 엔진을 지정했거나 장별 HTML 발표 �
 
 이 파일이 있는 폴더가 `<SKILL>`이다. 작업 파일은 사용자 프로젝트에 둔다.
 
+참고 HTML을 브라우저에서 직접 실행하지 않는다. 발표용 장은 로컬 이미지와 CSS, 정적 SVG로 작성한다. 모음 화면과 기본 PPTX 변환은 장 안의 스크립트를 실행하지 않는다. 장을 수정하면 모음 화면을 새로 만든다.
+
 1. [발표자료 제작](references/presentation-workflow.md)을 읽고 내용, 청중, 참고 자료와 기존 승인 범위를 확인한다. 참고 양식에서 한 방향을 잡고 제작한다. 비교 시안은 요청받을 때 준비한다. 이미 선택한 방향이나 사용자의 즉시 제작 요청을 존중하고 승인 대화를 반복하지 않는다.
 2. 고정 크기의 자유 HTML/CSS로 저작한다. 기본은 장별 HTML과 `scripts/build_index.py`로 만드는 발표 화면이다. 한 화면에 한 장을 표시하고 이전/다음 버튼, 좌우 키와 페이지 번호를 제공한다. 전체 보기는 별도로 열고 인쇄에는 전 장을 포함한다. JSON 페이지 역할이나 디자인 템플릿을 강제하지 않으며 원본 표, 단위와 수치를 보존한다.
 3. PPTX가 필요하면 [실행과 검증](references/export.md)을 읽고 `scripts/export_pptx.py`를 실행한다. 이 어댑터는 [원본 pptx_from_rendered.py](upstream/scripts/pptx_from_rendered.py)의 DOM 추출, 도형 생성과 텍스트 대조를 그대로 사용한다. 별도 PPTX를 수작업으로 다시 그리지 않는다.

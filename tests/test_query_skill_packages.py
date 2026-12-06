@@ -70,6 +70,10 @@ class StandaloneDiscoveryTests(unittest.TestCase):
 
     def test_real_skills_are_explicit_and_brief(self):
         metadata = json.loads((ROOT / 'scripts/platform_skills/catalog-metadata.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(syncer.SKILLS), {'oracle-query', 'datalake-query', 'ehub-query'})
+        self.assertNotIn('data-query-demo', metadata)
+        self.assertFalse((ROOT / 'standalone-skills/data-query-demo/SKILL.md').exists())
+        self.assertFalse((ROOT / 'skills_zip/data-query-demo.zip').exists())
         for slug in syncer.SKILLS:
             with self.subTest(slug=slug):
                 self.assertIs(metadata[slug]['standaloneOnly'], True)
@@ -108,7 +112,7 @@ class QuerySyncTests(unittest.TestCase):
             self.assertFalse((self.root / 'standalone-skills' / slug / 'scripts').exists())
 
     def test_sync_exact_and_noop(self):
-        self.assertEqual(len(syncer.sync(self.root)), 4)
+        self.assertEqual(set(syncer.sync(self.root)), set(syncer.SKILLS))
         self.assertEqual(syncer.sync(self.root, check=True), [])
         self.assertEqual(syncer.sync(self.root), [])
         for slug in syncer.SKILLS:
@@ -120,7 +124,7 @@ class QuerySyncTests(unittest.TestCase):
         source = self.root / 'scripts/query_skills/query_core'
         (source / 'core.py').unlink()
         (source / 'sql.py').write_text('# replacement\n', encoding='utf-8')
-        self.assertEqual(len(syncer.sync(self.root)), 4)
+        self.assertEqual(set(syncer.sync(self.root)), set(syncer.SKILLS))
         for slug in syncer.SKILLS:
             target = self.root / 'standalone-skills' / slug / 'scripts/query_core'
             self.assertFalse((target / 'core.py').exists())
@@ -203,8 +207,20 @@ class ActualQueryZipTests(unittest.TestCase):
         for secret in values.values():
             self.assertNotIn(secret, json.dumps(status))
 
-    def test_demo_zip_complete_conversation_commands(self):
-        script = self.unpack('data-query-demo')
+    def demo_fixture(self):
+        # Exercise the shipped runtime with a test-only entry point. No demo
+        # package or installed skill is required. Never call the live entry.
+        runtime = self.unpack('oracle-query').parent
+        runner = self.root / 'fixture' / 'scripts' / 'query.py'
+        runner.parent.mkdir(parents=True)
+        runner.write_text(
+            f'import sys\nsys.path.insert(0, {str(runtime)!r})\n'
+            'from query_core.cli import main\nraise SystemExit(main("demo"))\n',
+            encoding='utf-8')
+        return runner
+
+    def test_isolated_demo_complete_conversation_commands(self):
+        script = self.demo_fixture()
         init = self.command(script,'demo-init')
         self.assertEqual(init['networkCalls'],0)
         self.assertEqual(init['queries'][0]['display'],'1. 생산실적조회 — 생산DB')
@@ -231,7 +247,7 @@ class ActualQueryZipTests(unittest.TestCase):
         self.assertEqual(result['exportedRows'], result['savedRows'])
         self.assertTrue(all(len(row) == result['columnCount'] for row in rows))
         self.assertEqual(list(self.root.glob('*.csv')), [])
-        self.assertTrue(Path(result['dataFile']).is_relative_to(self.root / 'data-query-demo-state'))
+        self.assertTrue(Path(result['dataFile']).is_relative_to(self.root / 'fixture-state'))
         stored = self.command(script,'result','--id',result['resultId'])
         self.assertFalse(stored.pop('isFreshQuery'))
         self.assertEqual(stored.pop('retrievalMode'), 'saved_result')
@@ -243,8 +259,8 @@ class ActualQueryZipTests(unittest.TestCase):
         exported = self.command(script,'export-csv','--id',result['resultId'],'--output',str(self.root/'result.csv'))
         self.assertTrue(exported['complete'])
 
-    def test_demo_zip_large_approval_and_query_registration(self):
-        script = self.unpack('data-query-demo')
+    def test_isolated_demo_large_approval_and_query_registration(self):
+        script = self.demo_fixture()
         self.command(script,'demo-init')
         spec = self.root / 'saved-query.json'
         spec.write_text(json.dumps({'name':'공정 건수','profile':'production',

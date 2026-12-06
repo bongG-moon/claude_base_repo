@@ -52,7 +52,9 @@ def render(headers, rows, caption="", *, options=None):
 CSS = r"""
 .report-data-table{min-width:0;margin:24px 0;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden}
 .report-data-table [hidden]{display:none!important}
-.report-data-table .table-wrap{margin:0;max-height:560px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.report-data-table .table-wrap{margin:0;max-height:clamp(220px,60vh,560px);overscroll-behavior:contain;scrollbar-gutter:stable}
+.report-data-table :is(.table-tools,.table-status,.table-wrap,thead th){backdrop-filter:none;-webkit-backdrop-filter:none}
+.report-data-table .table-conditions{margin:0;flex-basis:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;font-size:14px;line-height:1.5;color:var(--ink)}
 .report-data-table table{border-collapse:separate;border-spacing:0;margin:0}
 .report-data-table thead th{position:sticky;top:0;z-index:1;background:var(--paper);box-shadow:0 1px var(--line);color:var(--ink)}
 .report-data-table :is(td,th){min-width:7rem;max-width:28rem;padding:10px 14px;font-size:14px;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line;line-height:1.5}
@@ -136,7 +138,8 @@ document.querySelectorAll('[data-report-table="interactive"]').forEach((root,tab
  const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
  const button=(text,action,cls)=>{const el=make('button',text,cls);el.type='button';el.addEventListener('click',action);return el};
  const tools=make('div','','table-tools'),actions=make('div','','table-actions'),footer=make('div','','table-footer'),count=make('p','','table-count');count.setAttribute('aria-live','polite');
- const status=make('div','','table-status'),scope=make('span','현재 조건 CSV: 검색 결과 전체 행과 표시한 열','table-scope-hint');status.append(count,scope);
+ const status=make('div','','table-status'),scope=make('span','현재 조건 CSV: 검색 결과 전체 행과 표시한 열','table-scope-hint');
+ const conditions=make('p','','table-conditions');status.append(count,scope,conditions);
  const visibleColumns=()=>headers.map((_,i)=>i).filter(i=>!state.hiddenColumns.has(i));
  const columnPanel=make('div','','table-column-panel');columnPanel.id='report-table-columns-'+tableIndex;columnPanel.hidden=true;
  const columnButton=button('표시 열',()=>{columnPanel.hidden=!columnPanel.hidden;columnButton.setAttribute('aria-expanded',String(!columnPanel.hidden))},'table-columns-toggle');
@@ -159,6 +162,13 @@ document.querySelectorAll('[data-report-table="interactive"]').forEach((root,tab
    columnButton.textContent='표시 열 '+selectedColumns.length+'/'+headers.length;
    if(!found.length){const tr=make('tr'),td=make('td','조건에 맞는 데이터가 없습니다. 검색어나 필터를 바꾸어 주세요.','table-no-match');td.colSpan=selectedColumns.length;tr.append(td);body.append(tr)}
    count.textContent='전체 '+rows.length.toLocaleString('ko-KR')+'건 중 '+found.length.toLocaleString('ko-KR')+'건'+(found.length?' / '+(printing?'인쇄: 검색 결과 전체':(state.page*state.size+1)+'–'+Math.min(found.length,(state.page+1)*state.size)+'건 표시'):'')+' / '+selectedColumns.length+'개 열'+(state.sortColumn>=0?' / '+headers[state.sortColumn]+(state.direction===1?' 오름차순':' 내림차순'):'');
+   const filters=[];
+   if(state.query.trim())filters.push('전체 열 검색 “'+state.query+'”');
+   if(state.filterColumn>=0&&state.filterValue!==null){
+     const col=state.filterColumn;
+     filters.push(headers[col]+(state.hiddenColumns.has(col)?' (숨긴 열)':'')+' = '+(state.filterValue||'(빈 값)'));
+   }
+   conditions.hidden=!filters.length;conditions.textContent=filters.join(' / ');
    previous.disabled=state.page===0;next.disabled=state.page>=totalPages-1;pageLabel.textContent=(state.page+1)+' / '+totalPages;pages.hidden=rows.length<=25;currentDownload.disabled=!found.length;
    reset.disabled=!state.query&&state.filterColumn<0&&state.sortColumn<0&&!state.hiddenColumns.size;
    root.querySelector('.table-wrap').scrollTop=0;

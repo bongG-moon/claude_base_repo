@@ -371,6 +371,20 @@ class ActualPackageTests(unittest.TestCase):
         self.assertTrue(all(r['file'] == r['slug'] + '.zip' for r in self.skills))
         self.assertEqual(len(self.catalog['packages']), len(list(self.out.glob('*.zip'))))
 
+    def test_personal_notes_ship_in_work_catalog_and_practice_query_is_retired(self):
+        retired = {'personal-memory', 'personal-knowledge', 'data-query-demo'}
+        self.assertTrue(retired.isdisjoint(row['slug'] for row in self.catalog['packages']))
+        for slug in retired:
+            self.assertFalse((self.out / (slug + '.zip')).exists())
+        with ZipFile(self.out / 'work-context-catalog.zip') as archive:
+            prefix = 'source/skills/work-context-catalog/'
+            for resource in ('scripts/review_notes.py', 'references/notes.md', 'references/review.md',
+                             'references/note-format.md', 'references/knowledge-format.md'):
+                self.assertIn(prefix + resource, archive.namelist())
+            entry = archive.read('SKILL.md').decode('utf-8')
+            self.assertIn(prefix + 'scripts/review_notes.py', entry)
+            self.assertIn(prefix + 'references/notes.md', entry)
+
     def test_all_archives_source_hashes_and_contract(self):
         sys.path.insert(0, str(export.DEFAULT_STANDARD / 'scripts'))
         from package_contract import read_package

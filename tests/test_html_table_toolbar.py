@@ -46,6 +46,16 @@ boxes(large)[1].checked=false;boxes(large)[1].handlers.change();assert.equal(box
 getButton(large,'초기화').click();assert.equal(search(large).value,'');assert.equal(large.headers[0].hidden,false);
 assert.equal(large.body.rows[0].cells[0].textContent,'ID-0');assert.equal(large.headers[2].attrs['aria-sort'],undefined);
 assert.equal(getButton(large,'초기화').disabled,true);
+const conditions=large.root.querySelector('.table-conditions');
+assert.equal(conditions.hidden,true);
+const [column,value]=large.root.querySelector('.table-search-group').querySelectorAll('select');
+column.value='1';column.handlers.change();
+value.value=value.options.find(o=>o.dataset.filterValue==='품질').value;value.handlers.change();
+boxes(large)[1].checked=false;boxes(large)[1].handlers.change();
+assert.ok(conditions.textContent.includes('부서 (숨긴 열) = 품질'));
+search(large).value='<img>';search(large).handlers.input({isComposing:false});
+assert.ok(conditions.textContent.includes('<img>'));assert.equal(conditions.children.length,0);
+getButton(large,'초기화').click();assert.equal(conditions.hidden,true);assert.equal(conditions.textContent,'');
 search(small).value='없는 결과';search(small).handlers.input({isComposing:false});assert.ok(small.body.textContent.includes('조건에 맞는 데이터가 없습니다'));
 assert.equal(getButton(small,'현재 조건 CSV').disabled,true);assert.equal(getButton(small,'전체 CSV').disabled,false);
 getButton(small,'초기화').click();assert.equal(small.body.rows.length,4);

@@ -104,6 +104,43 @@ class HuashuPresentationTests(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {'slides/one.html', 'deck.css', 'index.html'})
             self.assertEqual(archive.read('index.html'), output.read_bytes())
 
+    def test_all_frame_modes_and_standalone_zip_pages_use_static_policy(self):
+        slide = self.source('slides/a #1.html')
+        raw = '<script>window.hacked=true</script><img src="https://example.invalid/test.png">'
+        slide.write_text(raw,encoding='utf-8')
+        output, bundle = self.root/'index.html', self.root/'share.zip'
+        result = self.index.build([slide],output,bundle=bundle)
+        self.assertFalse(result['slideScripts'])
+        shell = output.read_text(encoding='utf-8')
+        self.assertNotIn(raw,shell)
+        self.assertNotIn('.src = item.file',shell)
+        self.assertNotIn('.src = deck[idx].file',shell)
+        self.assertEqual(shell.count('showStatic('),4)
+        self.assertIn("frame.setAttribute('sandbox', 'allow-same-origin')",shell)
+        self.assertNotIn('allow-scripts',shell)
+        documents = json.loads(re.search(r'const documents = (.*);\nfunction showStatic', shell)[1])
+        content = documents['slides/a #1.html']
+        self.assertIn('href="./slides/a%20%231.html"',content)
+        self.assertLess(content.index("script-src 'none'"),content.index(raw))
+        with ZipFile(bundle) as archive:
+            page = archive.read('slides/a #1.html').decode()
+            self.assertLess(page.index("default-src 'none'"),page.index(raw))
+            self.assertIn("form-action 'none'",page)
+        self.assertEqual(slide.read_text(encoding='utf-8'),raw)
+
+    def test_refresh_network_hints_and_extra_html_are_rejected_before_write(self):
+        slide = self.source()
+        output, bundle = self.root/'index.html', self.root/'share.zip'
+        for raw in ['<META content="0;url=https://example.invalid" HTTP-EQUIV="refre&#115;h">',
+                    '<link rel="preconnect" href="https://example.invalid">']:
+            slide.write_text(raw,encoding='utf-8')
+            with self.assertRaises(ValueError):
+                self.index.build([slide],output,bundle=bundle)
+        with self.assertRaises(ValueError):
+            self.index.build([self.source('other.html')],output,bundle=bundle,assets=[slide])
+        self.assertFalse(output.exists())
+        self.assertFalse(bundle.exists())
+
     def test_existing_shell_output_is_not_changed(self):
         slide = self.source()
         output = self.root/'saved.html'

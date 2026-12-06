@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { createRequire } = require('node:module');
-const BUNDLE_SHA256 = 'df8fca27232864a4ad01d7ad8a5be1e867ab26b9562a3e5e66c8429b644256d4';
+const BUNDLE_SHA256 = '2e43b6e8d09e3820e8860d066f1ef3b5328cc5e4e76fd50af4aaf34c2620119c';
 const BUNDLE = path.join(__dirname, '../assets/vendor/dom-to-pptx/dom-to-pptx.bundle.js');
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 class ExportError extends Error { constructor(code, message, detail) { super(message); this.code = code; this.detail = detail; } }
@@ -131,7 +131,7 @@ async function run(options) {
   const result = {
     status: 'failed', stage: 'browser_launch', input, output,
     sourceSha256Before: sha256(sourceBytes), browser: browserPath, playwright: playwright.resolved,
-    library: { name: 'dom-to-pptx', version: '2.1.2', sha256: BUNDLE_SHA256 },
+    library: { name: 'dom-to-pptx', version: '2.1.3', sha256: BUNDLE_SHA256 },
     blockedRequests: [], pageErrors: [], browserWarnings: [], downloadsTriggered: 0,
     limitations: [
       '글꼴은 PPTX에 자동 포함하지 않습니다. 받는 컴퓨터의 설치 글꼴에 따라 표시가 달라질 수 있습니다.',
@@ -239,6 +239,23 @@ async function run(options) {
       return Array.from(document.querySelectorAll('main#deck > section.slide')).flatMap((slide, index) => {
         if (selected && !selected.includes(index + 1)) return [];
         const bounds = slide.getBoundingClientRect(), candidates = [], overflow = [], htmlTexts = [], unhandledMultiline = [];
+        // Only flag large, text-only comparisons. A short caption next to a graphic is intentional.
+        let columnHint = null;
+        if (auditOnly) for (const pair of slide.querySelectorAll('div,section,article')) {
+          if (pair.children.length !== 2 || !['grid','flex'].includes(getComputedStyle(pair).display)) continue;
+          const [left,right] = Array.from(pair.children, node => node.getBoundingClientRect());
+          if (Math.abs(left.top-right.top)>8 || left.right>right.left+1 ||
+              Math.min(left.width,right.width)<bounds.width*.30 || pair.querySelector('img,svg,canvas,table,video')) continue;
+          const heights = Array.from(pair.children, node => {
+            const range=document.createRange(); range.selectNodeContents(node);
+            return range.getBoundingClientRect().height;
+          });
+          const high=Math.max(...heights), low=Math.min(...heights);
+          if (low>0 && high>bounds.height*.48 && low<high*.32) {
+            columnHint={shorterColumn:heights[0]<heights[1]?'left':'right', heightPx:heights.map(Math.round)};
+            break;
+          }
+        }
         for (const element of slide.querySelectorAll('*')) {
           if (!(element instanceof HTMLElement) || element.closest('svg,aside.notes,.speaker-notes') || (element.closest('[data-notes]') && element.closest('[data-notes]') !== slide)) continue;
           const text = normalize(element.textContent || ''); if (!text || text.length > 160) continue;
@@ -257,7 +274,7 @@ async function run(options) {
           const outside = rects.some(r => r.x < -1 || r.y < -1 || r.x + r.width > bounds.width + 1 || r.y + r.height > bounds.height + 1);
           const clipped = (element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2) || (element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 2);
           if (outside || clipped) { if (overflow.length < 20) overflow.push({ tag: element.tagName.toLowerCase(), id: element.id || null, text: text.slice(0, 80), outsideSlide: outside, elementOverflow: clipped }); }
-          if (outside) continue;
+          if (outside || auditOnly) continue;
           if (element.closest('table') || style.writingMode !== 'horizontal-tb') continue;
           const lines = [];
           for (const rect of rects.sort((a, b) => a.y - b.y)) {
@@ -342,7 +359,7 @@ async function run(options) {
           if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)
             textIntersections.push([a.text.slice(0,60),b.text.slice(0,60)]);
         }
-        const tables = Array.from(slide.querySelectorAll('table')).map(table => {
+        const tables = Array.from(auditOnly ? [] : slide.querySelectorAll('table')).map(table => {
           const tb=table.getBoundingClientRect();
           return { x:tb.left-bounds.left, y:tb.top-bounds.top, width:tb.width, height:tb.height,
             rows:Array.from(table.rows).map(row => ({height:row.getBoundingClientRect().height,
@@ -351,11 +368,15 @@ async function run(options) {
                   left:parseFloat(cs.paddingLeft)||0,right:parseFloat(cs.paddingRight)||0,
                   top:parseFloat(cs.paddingTop)||0,bottom:parseFloat(cs.paddingBottom)||0};})}))};
         });
-        return { slide: index + 1, candidates, tables, unhandledMultiline, overflow, svgIntersections, textIntersections, scrollOverflow: slide.scrollWidth > slide.clientWidth + 2 || slide.scrollHeight > slide.clientHeight + 2 };
+        return { slide: index + 1, candidates, tables, unhandledMultiline, overflow, svgIntersections, textIntersections, columnHint, scrollOverflow: slide.scrollWidth > slide.clientWidth + 2 || slide.scrollHeight > slide.clientHeight + 2 };
       });
     }, {auditOnly: !!options.auditOnly, selected: options.slides});
     result.layoutWarnings = measured.filter(m => m.overflow.length || m.scrollOverflow || m.svgIntersections.length || m.textIntersections.length).map(m => ({ slide: m.slide, code: (m.overflow.length || m.scrollOverflow) ? 'source_layout_overflow' : 'source_layout_collision', scrollOverflow: m.scrollOverflow, examples: m.overflow, svgIntersections: m.svgIntersections, textIntersections: m.textIntersections, action: 'Possible issues; visually inspect. Original content and layout were not changed.' }));
     if (options.auditOnly) {
+      for (const m of measured) if (m.columnHint) result.layoutWarnings.push({
+        slide:m.slide, code:'uneven_text_columns', ...m.columnHint,
+        action:'두 열의 본문 높이 차이가 큽니다. 의도한 여백이면 유지하고, 내용이 한쪽에 몰렸을 때만 배치를 조정하세요.'
+      });
       result.auditedSlides = measured.map(m => m.slide);
       result.screenshots = [];
       if (screenshots) {
@@ -375,17 +396,21 @@ async function run(options) {
     await page.addScriptTag({ content: bundleBytes.toString('utf8') });
     if (!await page.evaluate(() => typeof window.domToPptx?.exportToPptx === 'function')) fail('library_load_failed', '동봉 라이브러리 API가 초기화되지 않았습니다.');
     result.stage = 'convert';
-    const encoded = await page.evaluate(async ({ timeout, dimensions }) => {
+    const declaredLanguage = await page.evaluate(() => document.documentElement.lang.trim());
+    // Pass only a language tag to the XML exporter. Plain Korean HTML uses lang="ko".
+    result.language = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i.test(declaredLanguage) && !/^ko$/i.test(declaredLanguage)
+      ? declaredLanguage : 'ko-KR';
+    const encoded = await page.evaluate(async ({ timeout, dimensions, language }) => {
       const operation = async () => {
         const slides = Array.from(document.querySelectorAll('main#deck > section.slide'));
-        const blob = await window.domToPptx.exportToPptx(slides, { skipDownload: true, autoEmbedFonts: false, svgAsVector: true, width: dimensions.width / 96, height: dimensions.height / 96 });
+        const blob = await window.domToPptx.exportToPptx(slides, { skipDownload: true, lang: language, autoEmbedFonts: false, svgAsVector: true, width: dimensions.width / 96, height: dimensions.height / 96 });
         if (!(blob instanceof Blob)) throw Error('exportToPptx did not return a Blob');
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const chunks = []; for (let i = 0; i < bytes.length; i += 32768) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 32768)));
         return btoa(chunks.join(''));
       };
       return Promise.race([operation(), new Promise((_, reject) => setTimeout(() => reject(Error('Conversion timeout')), timeout))]);
-    }, { timeout: options.timeout, dimensions });
+    }, { timeout: options.timeout, dimensions, language: result.language });
     if (result.blockedRequests.length || result.downloadsTriggered) fail('conversion_side_effect_blocked', '변환 중 외부 요청 또는 자동 다운로드가 감지되어 결과를 저장하지 않았습니다.', { blockedRequests: result.blockedRequests, downloadsTriggered: result.downloadsTriggered });
     let bytes = Buffer.from(encoded, 'base64');
     if (bytes.length < 100 || bytes.readUInt32LE(0) !== 0x04034b50) fail('invalid_pptx_result', '변환 결과가 PPTX ZIP 파일이 아닙니다.');
@@ -416,18 +441,26 @@ async function run(options) {
             tableSkipped.push({slide:number,reason:'ambiguous table position, spans, rows or columns; no geometry changed'}); continue;
           }
           usedTables.add(match.index);
-          for (let i=0;i<grid.length;i++) grid[i].setAttribute('w',String(Math.max(1,Math.round(match.rows[0].cells[i].width*9525))));
+          let geometryChanged=false;
+          const setMeasure=(node,attr,pixels,min=0)=>{
+            const value=String(Math.max(min,Math.round(pixels*9525)));
+            if (node.getAttribute(attr)===value) return;
+            node.setAttribute(attr,value); geometryChanged=true;
+          };
+          for (let i=0;i<grid.length;i++) setMeasure(grid[i],'w',match.rows[0].cells[i].width,1);
           for (let i=0;i<rows.length;i++) {
-            rows[i].setAttribute('h',String(Math.max(1,Math.round(match.rows[i].height*9525))));
+            setMeasure(rows[i],'h',match.rows[i].height,1);
             const cells=Array.from(rows[i].children).filter(n=>n.localName==='tc');
             for(let j=0;j<cells.length;j++) {
               const props=Array.from(cells[j].children).find(n=>n.localName==='tcPr'); if(!props) continue;
               const padding=match.rows[i].cells[j];
               for(const [attribute,key] of [['marL','left'],['marR','right'],['marT','top'],['marB','bottom']])
-                props.setAttribute(attribute,String(Math.max(0,Math.round(padding[key]*9525))));
+                setMeasure(props,attribute,padding[key]);
             }
           }
-          changed=true; tableChanges.push({slide:number,rows:rows.length,columns:grid.length,matchedDistancePx:Math.round(match.distance*100)/100});
+          if (geometryChanged) {
+            changed=true; tableChanges.push({slide:number,rows:rows.length,columns:grid.length,matchedDistancePx:Math.round(match.distance*100)/100});
+          }
         }
         sourceTables.forEach((_,index) => {
           if (!usedTables.has(index)) tableSkipped.push({slide:number,reason:'source HTML table was not matched to an editable PPTX table'});

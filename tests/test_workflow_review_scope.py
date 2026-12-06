@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import types
 import unittest
@@ -66,6 +67,38 @@ class ScopeTests(unittest.TestCase):
             result = reviewer.review("session", self.project, bad, 7, self.config)
             self.assertEqual(result["reason"], "current_session_id_required")
         self.assertEqual(self.audit(sid=str(uuid.uuid4()))["status"], "needs_input")
+
+    def test_explicit_baseline_cli_direct_observations_and_not_claiming_savings(self):
+        baseline = str(uuid.uuid4())
+        skill = self.config / "skills" / "example-skill"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("private body")
+        for sid, count in [(baseline, 13500), (self.sid, 300)]:
+            rows = [self.row("q", sid)]
+            rows.append({**self.row("body", sid), "isMeta": True,
+                         "message": {"content": "Base directory for this skill: /x/.claude/skills/example-skill\nabc"}})
+            rows.append({**self.row("a", sid), "type": "assistant", "message": {"id": "a", "usage": {"output_tokens": count},
+                         "content": [{"type": "tool_use", "name": "Bash", "id": "run",
+                                      "input": {"command": "python .claude/skills/example-skill/scripts/use.py"}}]}})
+            rows.append({**self.row("r", sid), "message": {"content": [{"type": "tool_result", "tool_use_id": "run", "content": "x" * count}]}})
+            self.save(rows, sid)
+        def run(value):
+            proc = subprocess.run([sys.executable, "-X", "utf8", "-B", str(CLI), "--project", str(self.project),
+                                  "--session-id", self.sid, "--baseline-session", value],
+                                  env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config)), cwd=self.project,
+                                  capture_output=True, check=True, encoding="utf8")
+            self.assertNotRegex(proc.stdout, r"private|sensitive|xxxxx")
+            return json.loads(proc.stdout)
+        result = run(baseline)
+        self.assertEqual("observed_only", result["comparison"]["status"])
+        self.assertEqual({"output_tokens": -13200}, result["comparison"]["sessionTokenDelta"])
+        self.assertEqual([{"skill": "example-skill", "delta": {"responseChars": -13200, "largeResponses": -1}}],
+                         result["comparison"]["matched"])
+        self.assertEqual(1, result["skillLoad"]["skills"][0]["materialReads"])
+        self.assertEqual("unavailable", run(self.sid)["comparison"]["status"])
+        self.assertEqual("unavailable", run("../invalid")["comparison"]["status"])
+        self.save([self.row("a", baseline), self.row("b", baseline)], baseline)
+        self.assertEqual("unavailable", run(baseline)["comparison"]["status"])
 
     def test_project_dates_per_message_and_scope_validation(self):
         self.save([self.row("before", days=20), self.row("inside")])

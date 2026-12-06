@@ -144,7 +144,7 @@ async def runtime_browser(explicit):
         return str(path)
 
 
-async def measure(engine, sources, browser_path, selector, asset_dir, scale, hashes, evidence, template_size=None):
+async def measure(engine, sources, browser_path, selector, asset_dir, scale, hashes, evidence, template_size=None, *, trusted_scripts=False):
     from playwright.async_api import async_playwright
     pages = []
     async with async_playwright() as playwright:
@@ -154,7 +154,8 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
             for source_index, source in enumerate(sources):
                 blocked, errors, failures = [], [], []
                 context = await browser.new_context(viewport={'width':1920,'height':1080},
-                    device_scale_factor=scale, offline=True, service_workers='block', accept_downloads=False)
+                    device_scale_factor=scale, offline=True, service_workers='block', accept_downloads=False,
+                    java_script_enabled=trusted_scripts)
                 root = source.parent
 
                 async def route(request_route):
@@ -164,8 +165,13 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
                         blocked.append(url)
                         await request_route.abort()
                     elif parsed.scheme == 'file':
-                        file = Path(url2pathname(parsed.path)).resolve()
-                        if parsed.netloc or not file.is_relative_to(root):
+                        path = url2pathname(parsed.path)
+                        if parsed.netloc or path.startswith(('\\\\', '//')):
+                            blocked.append('network file')
+                            await request_route.abort()
+                            return
+                        file = Path(path).resolve()
+                        if not file.is_relative_to(root):
                             blocked.append(url)
                             await request_route.abort()
                         else:
@@ -181,7 +187,16 @@ async def measure(engine, sources, browser_path, selector, asset_dir, scale, has
                 page.on('pageerror', lambda error:errors.append(str(error)))
                 page.on('requestfailed', lambda request:failures.append({'url':request.url,'error':request.failure}))
                 await page.goto(source.as_uri(), wait_until='load', timeout=30000)
-                await page.evaluate(RENDER_READY)
+                if not trusted_scripts and await page.locator('canvas').count():
+                    raise ValueError('스크립트를 끈 화면에서는 canvas 내용을 검증할 수 없습니다. 정적 이미지나 SVG로 준비하세요.')
+                # Timers inside script-disabled pages never fire, even when
+                # launched from DevTools. Poll font readiness from Python.
+                if trusted_scripts:
+                    await page.evaluate(RENDER_READY)
+                else:
+                    async with asyncio.timeout(10):
+                        while not await page.evaluate("() => { void document.body.offsetWidth; return document.fonts.status === 'loaded'; }"):
+                            await asyncio.sleep(.05)
                 if blocked or errors or failures:
                     evidence['inputIssues'] = {'source':str(source),'blockedRequests':blocked,'scriptErrors':errors,'failedRequests':failures}
                     raise ValueError('HTML 자원 또는 스크립트 오류가 있습니다. 입력 폴더 안의 로컬 자원으로 작성하세요.')
@@ -256,7 +271,9 @@ def run(args):
             from pptx import Presentation
             template_deck = Presentation(str(template))
             template_size = (template_deck.slide_width,template_deck.slide_height)
-        pages = asyncio.run(measure(engine,sources,browser_path,args.selector,asset_dir,args.scale,hashes,result,template_size))
+        result['slideScripts'] = getattr(args, 'trusted_scripts', False)
+        pages = asyncio.run(measure(engine,sources,browser_path,args.selector,asset_dir,args.scale,hashes,result,template_size,
+                                    trusted_scripts=result['slideScripts']))
         stage = asset_dir/'_staged.pptx'
         config = SimpleNamespace(html=str(sources[0]),out=str(stage),asset_dir=str(asset_dir),
             template=str(template) if template else None,layout=args.layout,skip_class=args.skip_class,
@@ -305,6 +322,7 @@ def main():
     parser.add_argument('--background',help='원본 --bg에 전달할 RGB 6자리')
     parser.add_argument('--scale',type=int,default=3,choices=range(1,5))
     parser.add_argument('--check',action='store_true')
+    parser.add_argument('--trusted-scripts', action='store_true', help='직접 작성하고 검토한 로컬 장의 동적 그림에만 스크립트를 허용합니다. 외부 통신 차단은 유지합니다.')
     args = parser.parse_args()
     if args.background and not re.fullmatch(r'#?[0-9a-fA-F]{6}',args.background):
         parser.error('--background는 RGB 6자리여야 합니다.')
