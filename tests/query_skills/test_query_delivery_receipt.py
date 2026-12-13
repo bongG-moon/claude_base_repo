@@ -83,6 +83,20 @@ class QueryDeliveryReceiptTests(unittest.TestCase):
         self.assertGreater(result['outputBytes'], 0)
         self.assertEqual('verified', result['deliveryVerification'])
 
+    def test_saved_result_checks_source_engine_and_owned_location(self):
+        source = self.result([['원본', 1]])
+        folder = Path(source['dataFile']).parent
+        output = self.root / 'wrong.csv'
+        atomic_json(folder / 'metadata.json', dict(source, engine='demo'))
+        with self.assertRaisesRegex(ValueError, '이 스킬'):
+            core.result_info(self.store, source['resultId'], engine='oracle')
+        with self.assertRaisesRegex(ValueError, '이 스킬'):
+            core.export_csv(self.store, source['resultId'], output, engine='datalake')
+        atomic_json(folder / 'metadata.json', dict(source, dataFile=str(self.root / 'other.jsonl')))
+        with self.assertRaisesRegex(ValueError, '위치'):
+            core.export_csv(self.store, source['resultId'], output)
+        self.assertFalse(output.exists())
+
     def test_changed_source_and_wrong_row_or_column_count_fail_without_final_file(self):
         for replacement in (b'["changed", 1]\n', b'["original", 1]\n["extra", 2]\n', b'["short"]\n'):
             with self.subTest(replacement=replacement):

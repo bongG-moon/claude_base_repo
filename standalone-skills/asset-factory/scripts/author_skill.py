@@ -20,8 +20,8 @@ def create(destination: Path, name: str, description: str, body: Path) -> dict:
         raise ValueError("이름은 64자 이내 영문 소문자·숫자·하이픈입니다.")
     if not description.strip() or len(description) > 1000 or "\n" in description:
         raise ValueError("설명은 한 줄로 1~1000자입니다.")
-    if not destination.is_absolute() or not destination.parent.is_dir():
-        raise ValueError("기존 부모 폴더 아래 새 스킬 폴더의 절대경로를 지정하세요.")
+    if not destination.is_absolute() or ".." in destination.parts:
+        raise ValueError("새 스킬 폴더의 절대경로를 지정하세요.")
     reject_links(destination)
     if os.path.lexists(destination):
         raise FileExistsError("같은 폴더가 있습니다. 기존 원본을 확인하고 그 파일을 수정하세요.")
@@ -31,6 +31,13 @@ def create(destination: Path, name: str, description: str, body: Path) -> dict:
     if not text or text.startswith("---"):
         raise ValueError("body에는 frontmatter를 제외한 본문만 넣으세요.")
     content = f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n{text}\n"
+    # An empty project need not have .claude/skills yet. Never create a missing project root.
+    parent = destination.parent
+    if not parent.is_dir():
+        if parent.name != "skills" or parent.parent.name != ".claude" or not parent.parent.parent.is_dir():
+            raise ValueError("기존 프로젝트의 .claude/skills 하위 또는 기존 부모 폴더를 지정하세요.")
+        parent.mkdir(parents=True, exist_ok=True)
+        reject_links(destination)
     destination.mkdir()
     with (destination / "SKILL.md").open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(content)

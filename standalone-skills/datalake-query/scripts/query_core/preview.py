@@ -59,15 +59,25 @@ def preview_result(store, engine, result_id, *, rows=5, columns=None):
         selected = [names.index(name) for name in columns]
     labels = [names[index][:128] for index in selected]
     when = metadata.get('executedAt')
+    complete = metadata.get('complete') is True and metadata.get('status') == 'complete'
     result = {'ok': True, 'status': 'preview', 'resultId': result_id,
               'executedAt': when[:40] if isinstance(when, str) else None, 'source': 'saved-result',
-              'savedRows': metadata['savedRows'], 'complete': metadata.get('complete') is True,
-              'outcome': 'empty' if metadata['savedRows'] == 0 else 'data',
+              'savedRows': metadata['savedRows'], 'complete': complete,
+              'outcome': 'partial' if not complete else 'empty' if metadata['savedRows'] == 0 else 'data',
               'columnCount': len(names), 'columns': labels, 'rows': [],
               'columnsTruncated': len(selected) < len(names) or labels != [names[index] for index in selected],
               'cellsTruncated': False, 'previewTruncated': metadata['savedRows'] > rows,
               'dataRowsReturned': 0,
               'message': '저장 결과의 상위 일부 행입니다. 실시간 재조회 결과로 설명하지 마세요.'}
+    if not complete:
+        result['reason'] = str(metadata.get('reason') or 'unknown')[:64]
+        result['message'] = '일부만 저장된 결과입니다. 저장한 행이 없어도 조회 결과가 0건이라고 판단하지 마세요.'
+    # Escaping control characters can exceed the budget before the first row.
+    while _size(result) > MAX_CHARS - 200 and labels:
+        labels.pop()
+        selected.pop()
+        result['columnsTruncated'] = True
+    result['previewTruncated'] |= result['columnsTruncated']
     remaining = max(16, MAX_CHARS - _size(result) - 100)
     cell_limit = max(16, min(512, remaining // max(1, len(selected)) - 12))
     with data.open('rb') as stream:

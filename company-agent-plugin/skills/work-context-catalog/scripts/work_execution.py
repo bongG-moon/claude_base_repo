@@ -207,7 +207,7 @@ class ExecutionTrace:
         self.context = list(request_ids)[:MAX_REQUEST_LINKS]
         self.partial |= len(request_ids) > MAX_REQUEST_LINKS
 
-    def observe(self, row, row_key, allow_calls=True, max_calls=MAX_EXECUTIONS):
+    def observe(self, row, row_key, allow_calls=True, max_calls=MAX_EXECUTIONS, *, on_call=None):
         calls = 0
         for index, (kind, native_id, name, payload) in enumerate(tool_records(row)):
             valid_native = isinstance(native_id, str) and 0 < len(native_id) <= 1024
@@ -270,6 +270,8 @@ class ExecutionTrace:
             if change:
                 event['asset_change'] = change
             self.events[event_id] = event
+            if on_call is not None:
+                on_call(event, payload)
             if call_key:
                 self.by_call[call_key] = event
 

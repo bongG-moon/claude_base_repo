@@ -496,7 +496,9 @@ def analyze(source, plan=None, reader="auto", excel_timeout=90):
     try:
         engine = FormulaEngine(wb)
         formulas = engine.analyze()
+        by_sheet = {}
         for formula in formulas:
+            by_sheet.setdefault(formula["sheet"], []).append(formula)
             cached_cell = cached[formula["sheet"]][formula["cell"]]
             cache = cached_cell.value
             formula["cached_value"] = safe_value(cache)
@@ -522,7 +524,7 @@ def analyze(source, plan=None, reader="auto", excel_timeout=90):
                            "range": ws.calculate_dimension(), "table_count": len(specs), "notes": notes,
                            "unselected_detected_regions": [] if planned is None else [s["range"] for s in detected if not any(s["range"] == t["range"] for t in specs)]})
             cached_sheet = cached[ws.title]
-            inventory.append(sheet_error_summary(ws, cached_sheet, formulas, cells))
+            inventory.append(sheet_error_summary(ws, cached_sheet, by_sheet.get(ws.title, ()), cells))
             for cell in cells:
                 cached_cell = cached_sheet[cell.coordinate] if cell.data_type == "f" else None
                 observations.append({"sheet": ws.title, "cell": cell.coordinate,
@@ -868,7 +870,27 @@ def main(argv=None, customize=None, emit_project=True):
                     guide.write("오류 수식과 외부 참조는 자동 복구하지 않습니다. 매크로, 연결, 그림과 불필요한 빈 서식은 포함하지 않습니다.\n")
                     guide.write(f"보존 셀 {receipt['kept_cell_count']:,}개, 수식 {receipt['formula_count']:,}개. 확인 사항: {receipt['warnings'] or '없음'}.\n")
         receipt = {"project_summary": overview, **result["summary"]} if overview else result["summary"]
-        print(json.dumps(receipt, ensure_ascii=False, indent=2))
+        if not args.inspect:
+            # Shape only. Inferred headers may actually be business data.
+            tables = result["tables"]
+            receipt = dict(receipt, table_layouts=[
+                {"sheet": t["sheet"], "range": t["range"], "header_rows": t["header_rows"],
+                 "columns": len(t["columns"]), "data_rows": len(t["rows"])}
+                for t in tables[:3]
+            ], tables_omitted=max(0, len(tables) - 3),
+                next_action="구조와 계산 수는 이 요약으로 안내합니다. 세부 계산이나 오류 원인을 요청한 경우에만 해당 파일을 엽니다.")
+        # Keep the full inventory on disk. Errors on late sheets outrank clean sheets.
+        inventory = receipt.get("sheet_error_summary", [])
+        if len(inventory) > 5 and not args.inspect:
+            def flagged(sheet):
+                return bool(sheet["error_counts"] or sheet["broken_reference_formula_count"]
+                            or sheet["external_reference_formula_count"])
+            receipt = dict(receipt, sheet_error_summary=sorted(inventory, key=flagged, reverse=True)[:5],
+                           sheet_summary_omitted=len(inventory) - 5,
+                           sheets_with_errors_or_references=sum(map(flagged, inventory)),
+                           summary_file=str(Path(args.output).absolute() /
+                                            ("_details" if args.layout == "compact" else "") / "summary.json"))
+        print(json.dumps(receipt, ensure_ascii=False, separators=(",", ":")))
         return 0
     except (InputError, OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as error:
         print(json.dumps({"status": "not_processed", "message": str(error)}, ensure_ascii=False), file=sys.stderr)

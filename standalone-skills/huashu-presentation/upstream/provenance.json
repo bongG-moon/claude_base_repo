@@ -2,7 +2,7 @@
   "upstreamName": "Huashu Design",
   "author": "alchaincyf (花叔 / 花生)",
   "repository": "https://github.com/alchaincyf/huashu-design",
-  "commit": "59065698ad63f87ea1532c126c87f488d4f93fd6",
+  "commit": "43dc901889c24750a5661fd8defdd98695c57155",
   "license": "MIT",
   "licenseFile": "LICENSE",
   "scope": "Korean presentation-focused subset; not the complete upstream skill or an official upstream release",
@@ -112,5 +112,5 @@
       "modified": false
     }
   ],
-  "sourceTreeSha": "aa00c6912c866363e7004f4603220142b3fc4cb7"
+  "sourceTreeSha": "300a270999ebaa17cad477bbe1043ad75c3f2a35"
 }

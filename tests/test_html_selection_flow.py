@@ -37,12 +37,12 @@ class HtmlSelectionFlowTests(unittest.TestCase):
         self.selected = {**self.spec, 'style': 'bento-grid', 'length': 'detailed',
                          'mode': 'both', 'fontChoice': 'pretendard', 'fontSource': 'system'}
 
-    def build(self, spec, output='보고서.html'):
+    def build(self, spec, output='보고서.html', *extra):
         job = self.root / 'html-report/.work/job.json'
         job.parent.mkdir(parents=True, exist_ok=True)
         job.write_text(json.dumps(spec, ensure_ascii=False), encoding='utf-8')
         run = subprocess.run([sys.executable, '-B', str(self.skill / 'scripts/report.py'),
-                              'build', '--spec', str(job), '--output', str(output)],
+                              'build', '--spec', str(job), '--output', str(output), *extra],
                              cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertIn(run.returncode, (0, 1), run.stderr)
         return run.returncode, json.loads(run.stdout)
@@ -66,6 +66,14 @@ class HtmlSelectionFlowTests(unittest.TestCase):
         section['chart']['series'][0]['values'][0] = {'fact': 'target'}
         facts.pop()
         self.assertEqual('invalid_chart', self.build(spec, 'zero.html')[1]['code'])
+
+    def test_explicit_recommendation_keeps_existing_choices(self):
+        code, result = self.build({**self.spec, 'style':'editorial', 'mode':'both'}, '추천.html', '--auto')
+        self.assertEqual(0, code, result)
+        self.assertEqual(('created', 'editorial', 'both'), tuple(result[k] for k in ('status','style','mode')))
+        code, result = self.build(self.spec, '기본.html', '--auto')
+        self.assertEqual(0, code, result)
+        self.assertEqual(('created', 'minimalism', 'scroll'), tuple(result[k] for k in ('status','style','mode')))
 
     def test_first_build_creates_documented_output_directory(self):
         code, result = self.build(self.selected, 'html-report/outputs/report.html')

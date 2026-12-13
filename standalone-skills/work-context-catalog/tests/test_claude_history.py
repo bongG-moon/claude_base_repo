@@ -4,6 +4,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,13 +34,41 @@ class ClaudeHistoryTests(unittest.TestCase):
             for i, row in enumerate(rows)), encoding='utf8')
 
     def collect(self, *args):
-        with patch('work_catalog.Path.home', return_value=self.root), patch.dict(os.environ, {
+        with patch('work_catalog.installation_base', return_value=self.root), patch('work_catalog.Path.home', return_value=self.root), patch.dict(os.environ, {
                 'CLAUDE_CONFIG_DIR': str(self.profile), 'CODEX_HOME': str(self.codex)}), \
                 contextlib.redirect_stdout(io.StringIO()) as stdout:
             self.assertEqual(main(list(args)), 0)
         summary = json.loads(stdout.getvalue())
         self.assertTrue(Path(summary['report']).is_relative_to(self.root / 'work-context-catalog'))
         return summary
+
+    def test_default_installed_cli_writes_only_reports_under_installation_from_another_cwd(self):
+        project = self.root / 'installed'
+        scripts = project / '.claude/skills/work-context-catalog/source/skills/work-context-catalog/scripts'
+        source = Path(__file__).resolve().parents[1] / 'scripts'
+        shutil.copytree(source, scripts, ignore=shutil.ignore_patterns('__pycache__'))
+        other = self.root / '다른 폴더'
+        other.mkdir()
+        self.log(self.projects / 'demo', 'local', ['공정별 수율을 집계해서 주간 보고서를 작성해줘.'])
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.profile), CODEX_HOME=str(self.codex))
+        result = subprocess.run([sys.executable, '-X', 'utf8', '-B', str(scripts / 'work_catalog.py')],
+                                cwd=other, env=env, capture_output=True, encoding='utf8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        output = Path(summary['report']).parent
+        self.assertEqual(output.parent, project / 'work-context-catalog/outputs')
+        self.assertEqual(Path(summary['markdown']).parent, output)
+        self.assertEqual({p.name for p in output.iterdir()}, {'업무자산.md', '업무현황.html'})
+        self.assertEqual(1, summary['observed_sessions'])
+        self.assertIsInstance(summary['sop_count'], int)
+        self.assertNotIn('.json', result.stdout)
+        self.assertTrue({'catalog', 'actions_file', 'review_file'}.isdisjoint(summary))
+        for report in output.iterdir():
+            text = report.read_text(encoding='utf8')
+            for filename in ('catalog.json', '업무동작.json', '개인화후보.json'):
+                self.assertNotIn(filename, text, f'{report.name} points at a missing output')
+        self.assertFalse((other / 'work-context-catalog').exists())
+        self.assertFalse((self.profile / 'work-context-catalog').exists())
 
     def test_all_local_projects_without_reading_cwd_or_codex(self):
         preference = '앞으로 보고서는 결론부터 작성해줘.'
@@ -51,7 +81,7 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.log(self.projects / 'one' / 'subagents', 'nested', ['앞으로 항상 영어로 작성해줘.'])
         self.log(self.codex / 'sessions', 'codex', ['엑셀 파일을 분석해줘'])
         self.log(self.root / '.claude/projects/third', 'third', ['미선택 프로필을 분석해줘'])
-        summary = self.collect()
+        summary = self.collect('--include-json')
         self.assertEqual((summary['history_status'], summary['projects'], summary['observed_sessions']),
                          ('ready', 2, 2))
         output = Path(summary['report']).parent
@@ -84,7 +114,7 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.assertEqual(self.collect()['memory_candidates'], 0)
         self.log(self.projects / 'p', 'one', [sentence])
         self.log(self.projects / 'copy', 'one', [sentence])
-        result = self.collect()
+        result = self.collect('--include-json')
         self.assertEqual(result['observed_sessions'], 1)
         review = json.loads(Path(result['review_file']).read_text(encoding='utf8'))
         self.assertEqual(review['candidates'][0]['count'], 1)

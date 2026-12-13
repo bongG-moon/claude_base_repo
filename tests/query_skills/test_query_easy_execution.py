@@ -38,6 +38,33 @@ class EasyQueryTests(unittest.TestCase):
             code=cli.main('demo',['--state-root',str(self.store.root),*map(str,args)])
         return code,json.loads(output.getvalue())
 
+    def test_exact_name_executes_once_and_retains_approval(self):
+        self.store.save_query(self.spec, 'demo')
+        code, found = self.call('execute', '--name', self.spec['name'])
+        self.assertEqual((code, found['queryId'], found['deliveryVerification']), (0, 6, 'verified'))
+        code, pending = self.call('execute', '--name', '대량조회 실습')
+        self.assertFalse(pending['executed'])
+        self.assertTrue(pending['requiresLargeApproval'])
+
+    def test_ambiguous_and_partial_names_return_candidates_never_execute(self):
+        with patch('query_core.core.execute', side_effect=AssertionError('unexpected execution')):
+            for name, size in [('생산실적조회', 4), ('대량', 1), ('없는 항목', 0)]:
+                code, found = self.call('execute', '--name', name)
+                self.assertEqual((code, found['status'], found['executed']), (2, 'query_selection_required', False))
+                self.assertEqual(len(found['queries']), size)
+                self.assertNotIn('sql', str(found))
+
+    def test_catalog_search_and_paging_never_load_sql(self):
+        with self.store.connect() as connection:
+            connection.executemany('INSERT INTO queries(name,profile,body,updated) VALUES(?,?,?,?)',
+                [(f'월간 보고용 쿼리 {i}', 'production', 'not a SQL body', 1) for i in range(1000)])
+        _, first = self.call('queries', 'list', '--search', '월간')
+        self.assertEqual((first['queryCount'], first['returnedCount'], first['nextOffset']), (1000, 20, 20))
+        self.assertLess(len(json.dumps(first, ensure_ascii=False)), 8000)
+        _, last = self.call('queries', 'list', '--search','월간','--offset',999)
+        self.assertEqual(last['queries'][0]['name'], '월간 보고용 쿼리 999')
+        self.assertIsNone(last['nextOffset'])
+
     def test_registration_sample_does_not_count_or_approve_the_full_query(self):
         self.spec.update(sql='SELECT id FROM large_records WHERE id<=:n', parameters={'n': {'type': 'int'}})
         self.spec_file.write_text(json.dumps(self.spec), encoding='utf8')

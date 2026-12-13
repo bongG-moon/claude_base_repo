@@ -57,7 +57,7 @@ class HuashuPresentationTests(unittest.TestCase):
             'assets/deck_index.html':'83d63a9ed531fb4f4a7b47c23c13024cb0b1831ab4883fc902bda351724c6820',
         }
         provenance = json.loads((SKILL/'upstream/provenance.json').read_text(encoding='utf-8'))
-        self.assertEqual(provenance['commit'],'59065698ad63f87ea1532c126c87f488d4f93fd6')
+        self.assertEqual(provenance['commit'],'43dc901889c24750a5661fd8defdd98695c57155')
         self.assertEqual(provenance['license'],'MIT')
         for record in provenance['files']:
             with self.subTest(file=record['path']):

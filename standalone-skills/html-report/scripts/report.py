@@ -42,6 +42,7 @@ def main(argv=None):
     build = sub.add_parser("build", help="정리한 내용으로 HTML 생성")
     build.add_argument("--spec", type=Path, required=True)
     build.add_argument("--output", type=Path, required=True)
+    build.add_argument("--auto", action="store_true", help="사용자가 추천을 맡긴 항목만 기본 조합으로 채웁니다.")
     reference = sub.add_parser("reference", help="HTML 양식의 색상 조합, 글꼴, 여백, 표 스타일 확인")
     reference.add_argument("--file", type=Path, required=True)
     reference.add_argument("--preview", type=Path)
@@ -66,6 +67,11 @@ def main(argv=None):
             # 사용자가 이미 고른 값 또는 자동 선택을 맡긴 값은 job에 보존하며,
             # 빠진 조건만 같은 응답에서 한 번에 돌려줍니다. 별도 사전 명령은 없습니다.
             spec.setdefault('fontChoiceRequired', True)
+            if args.auto:
+                preset = spec.get('referencePreset')
+                style = 'editorial' if preset == 'reference-1' else 'bento-grid' if preset == 'reference-2' else 'minimalism'
+                for field, value in (('style', style), ('length', 'standard'), ('mode', 'scroll'), ('fontChoice', 'auto')):
+                    spec.setdefault(field, value)
             result = artifacts.html_choices(spec)
             if result.get('ok'):
                 result = artifacts.create_html(spec, prepare_output(args.output, artifacts), require_choices=True)
@@ -73,7 +79,7 @@ def main(argv=None):
         result = artifacts._failure(exc)
     except (OSError, ValueError) as exc:
         result = {"ok": False, "code": "invalid_input", "message": str(exc)}
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False, separators=(',', ':')))
     # Choices and template confirmation are normal conversation pauses. They
     # must not look like command failures that invite an identical retry.
     waiting = result.get("status") == "input_required" and result.get("code") == "report_choices_required"

@@ -174,7 +174,8 @@ def _using_backend(profile, secrets, *, demo, timeout_seconds, reuse=None):
             yield backend
 
 
-def execute(store: Store, engine, query_id, values, options=None, *, confirmed=False, _registration_sample=False):
+def execute(store: Store, engine, query_id, values, options=None, *, confirmed=False,
+            _registration_sample=False, _expected_name=None):
     """원래 요청이 명확한 일반 조회는 준비와 실행에 같은 연결을 사용합니다."""
     if not confirmed:
         raise ValueError('SQL과 조회 조건이 명확한 사용자 요청을 확인한 뒤 실행해 주세요.' if engine == 'datalake' else '조회할 DB와 쿼리, 조건이 명확한 사용자 요청을 확인한 뒤 실행해 주세요.')
@@ -183,6 +184,8 @@ def execute(store: Store, engine, query_id, values, options=None, *, confirmed=F
     selected = limits(options, engine)
     prepared = _prepared(store, engine, query_id, values)
     query, profile, _, _ = prepared
+    if _expected_name is not None and query['name'] != _expected_name:
+        raise ValueError('저장 쿼리 이름이 변경됐습니다. 현재 이름과 번호를 확인해 주세요.')
     secrets = store.secrets(profile['id'])
     identity = _request_identity(engine, query, profile, secrets, values, selected)
     deadline = time.monotonic() + selected['timeout'] if selected['timeout'] is not None else None
@@ -485,11 +488,24 @@ def receipt(metadata):
     return {k:metadata[k] for k in keys if k in metadata}
 
 
-def result_info(store, result_id):
+def _result_record(store, result_id, engine):
     if not isinstance(result_id,str) or len(result_id)!=32 or any(c not in '0123456789abcdef' for c in result_id):
         raise ValueError('결과 번호가 올바르지 않습니다.')
-    metadata = read_json(safe_path(store.root / 'results' / result_id / 'metadata.json'), limit=2*1024*1024)
-    return receipt(metadata)
+    folder = safe_path(store.root / 'results' / result_id)
+    metadata = read_json(folder / 'metadata.json', limit=2*1024*1024)
+    if metadata.get('resultId') != result_id:
+        raise ValueError('결과 번호와 조회 기록이 일치하지 않습니다.')
+    if engine is not None:
+        from .results import _engine
+        if _engine(store, metadata) != engine:
+            raise ValueError('이 스킬에서 만든 결과를 선택해 주세요.')
+    if metadata.get('status') != 'failed' and safe_path(metadata.get('dataFile', '')) != folder / 'data.jsonl':
+        raise ValueError('조회 기록의 결과 파일 위치가 일치하지 않습니다.')
+    return metadata
+
+
+def result_info(store, result_id, *, engine=None):
+    return receipt(_result_record(store, result_id, engine))
 
 
 def load_result_rows(result_file):
@@ -499,14 +515,13 @@ def load_result_rows(result_file):
             yield json.loads(line)
 
 
-def export_csv(store, result_id, output):
+def export_csv(store, result_id, output, *, engine=None):
     import os
     import stat
 
-    info = result_info(store, result_id)
-    if info.get('status') == 'failed':
+    metadata = _result_record(store, result_id, engine)
+    if metadata.get('status') == 'failed':
         raise ValueError('실패한 조회에는 내보낼 데이터가 없습니다.')
-    metadata = read_json(store.root / 'results' / result_id / 'metadata.json', limit=2*1024*1024)
     output = safe_path(output)
     if output.suffix.lower() != '.csv':
         raise ValueError('CSV 파일 이름을 지정해 주세요.')

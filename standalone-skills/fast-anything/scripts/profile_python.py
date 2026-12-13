@@ -36,15 +36,18 @@ def profile(script, args, timeout=None, diagnostics=False):
             return {"status": "no_profile", "reason": "대상 프로그램이 측정 결과를 기록하지 않았습니다."}, 1
         stats = pstats.Stats(str(stats_file))
 
-    functions = []
+    functions, file_names = [], {}
     for (filename, line, name), (_, calls, own, cumulative, _) in stats.stats.items():
         if filename.startswith("<") or filename == "~" or name == "<module>":
             continue
-        path = Path(filename).resolve()
-        if not path.is_relative_to(root):
-            continue
-        relative = path.relative_to(root)
-        if any(part in {".venv", "venv", "site-packages"} for part in relative.parts):
+        if filename not in file_names:
+            path = Path(filename).resolve()
+            relative = path.relative_to(root) if path.is_relative_to(root) else None
+            if relative and any(part in {".venv", "venv", "site-packages"} for part in relative.parts):
+                relative = None
+            file_names[filename] = relative
+        relative = file_names[filename]
+        if relative is None:
             continue
         functions.append({
             "file": relative.as_posix(), "line": line, "name": name, "calls": calls,
@@ -52,6 +55,7 @@ def profile(script, args, timeout=None, diagnostics=False):
         })
     functions.sort(key=lambda f: (-f["cumulative_seconds"], -f["self_seconds"], f["file"], f["line"]))
     return {"status": "measured", "wall_seconds_with_profiler": round(elapsed, 4),
+            "top_self": max(functions, key=lambda f: f["self_seconds"], default=None),
             "project_functions": functions[:5]}, 0
 
 

@@ -3,10 +3,45 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from work_candidates import extract_candidates
+from work_candidates import extract_candidates, enrich_knowledge
 
 
 class CandidateTests(unittest.TestCase):
+    def test_short_quote_links_once_and_preserves_original_scope(self):
+        quote = '차이가 100원 이상이면 정정'
+        def candidates(full, ref='S03:L20'):
+            first = dict(id='K01', kind='personal-knowledge', text=full, evidence=[ref])
+            report = dict(title='정산 정정 판정', input=1,
+                          checks=[dict(id='D2', quote=quote, state='different')],
+                          decision_context={'D2': {'record':'abcd:L20'}})
+            data = dict(candidates=[first], logic=[report], history_aliases={'abcd':'S03'}, omitted=0)
+            enrich_knowledge(data, {'S03':'P01'})
+            return data['candidates']
+
+        original = '정산은 ' + quote + '해.'
+        notes = candidates(original)
+        self.assertEqual(len(notes), 1)
+        self.assertEqual((notes[0]['text'], notes[0]['decision_id']), (original, 'D2'))
+        self.assertEqual(len(candidates(original, 'S03:L21')), 2)
+        for other in ('반품은 ' + quote, '단, ' + quote, quote + '하지 마.', quote + '해. 단, 반품은 제외.'):
+            self.assertEqual(len(candidates(other)), 2, other)
+
+    def test_operating_threshold_and_bounded_retry(self):
+        for text in ('납기 지연이 2일 이상이면 재검토한다.', '재처리는 최대 3회로 제한한다.'):
+            self.assertEqual(extract_candidates(text), [('personal-knowledge',text)])
+        self.assertEqual(extract_candidates('만약 납기 지연이 2일 이상이면 재검토한다.'), [])
+
+    def test_only_verified_procedures_and_whole_qualifiers(self):
+        def case(title, matched):
+            facts = [dict(text=s,refs=['업무서 L'+str(i)],basis='업무서') for i,s in enumerate(
+                     ['단가는 총액을 수량으로 나눈 값이다.', '단, 반송 물량은 제외한다.', '자료를 전송해 주세요.'])]
+            return dict(title=title,matched=matched,requests=['S03:L20'],flow={'knowledge':facts})
+        data = dict(candidates=[], cases=[case('매입',True),case('매출',True),case('과거',False)],omitted=0)
+        enrich_knowledge(data,{'S03':'P02'})
+        self.assertEqual([n['topic'] for n in data['candidates']],['매입','매출'])
+        self.assertTrue(all('반송 물량' in n['text'] and n['projects']==['P02'] and n['status']=='draft'
+                            for n in data['candidates']))
+
     def test_preference_and_work_context(self):
         for text in ('앞으로 보고서는 결론부터 작성해줘.', '나는 간결한 설명을 선호해.',
                      '이 프로젝트에서 보고서는 결론부터 쓰는 것으로 기억해줘.',

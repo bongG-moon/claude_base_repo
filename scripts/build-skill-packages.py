@@ -217,7 +217,7 @@ description: {json.dumps(info['desc'], ensure_ascii=False)}
     body = re.sub(r'\]\(([^()\s]+)\)', resource_link, body)
     body = body.replace('${CLAUDE_SKILL_DIR}', base)
     body = re.sub(r'(?:<스킬 ?폴더>|<현재 스킬 절대경로>|스킬폴더)(?=/)', lambda _: base, body)
-    origin = f'이 본문의 스킬 폴더와 실행 자료 기준 경로는 `{base}`입니다. 작업 폴더는 그대로 사용합니다.'
+    origin = f'실행 자료는 `{base}`에 있습니다. 작업 폴더를 유지하고 아래 경로를 그대로 씁니다. 필요한 파일만 직접 열고 폴더 탐색, cd, 변수 선언을 명령 앞에 붙이지 않습니다.'
     if info['runtimeRequired']:
         origin += ' 원본에 지정한 Company Agent 런타임과 세션 문맥이 필요합니다.'
     return (header + '\n' + origin + '\n\n' + body).encode('utf-8')

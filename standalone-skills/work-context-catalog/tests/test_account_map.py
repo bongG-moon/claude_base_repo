@@ -31,6 +31,38 @@ def fixture():
 
 
 class AccountMapReportTests(unittest.TestCase):
+    def test_actions_are_prominent_and_hints_are_not_observed_work(self):
+        report = fixture()
+        data = report['account_map']
+        work = data['projects'][0]['works'][0]
+        actions = [
+            dict(label='공정별 수율 집계', basis='request', status='result', count=3, evidence=['S01:L8']),
+            dict(label='이상 설비 선별', basis='skill_args', status='invoked', count=1, evidence=['S01:L9']),
+            dict(label='실적표 저장', basis='observed', status='error', count=1, evidence=['S01:L10']),
+            dict(label='보고서 일괄 발송', basis='skill', status='possible', count=11, evidence=[])]
+        work.update(request_count=3, sequence=['조회', '집계'], actions=actions)
+        data['activities'] = [dict(a, sessions=2, projects=1, links=[['P01', 'W01'], ['P02', 'W10']])
+                              for a in actions]
+        page, doc = render_report(report), render_markdown(report)
+        for text in (page, doc):
+            summary = text.split('어떤 일을 맡겼나요?', 1)[1].split('프로젝트별 업무 지도', 1)[0]
+            self.assertIn('공정별 수율 집계', summary)
+            self.assertIn('응답 확인', summary)
+            self.assertIn('오류 확인', summary)
+            self.assertIn('스킬에 전달한 조건', summary)
+            self.assertIn('P01 / W01', summary)
+            self.assertNotIn('P02 / W10', summary)
+            self.assertNotIn('보고서 일괄 발송', summary)
+            self.assertIn('수행 미확인', text)
+            self.assertIn('보고서 일괄 발송', text)
+            self.assertIn('기록 3회', text)
+            self.assertIn('요청 3건', text)
+            self.assertIn('S01:L10', text)
+            self.assertLess(text.index('공정별 수율 집계'), text.index('대표 요청 순서'))
+            details = text.split('<summary>근거와 사용 도구</summary>', 1)[1].split('</details>', 1)[0]
+            self.assertIn('Bash', details)
+            self.assertIn('대표 요청 순서', details)
+
     def test_bidirectional_links_and_resolved_sources(self):
         report = fixture()
         page = render_report(report)
@@ -60,7 +92,10 @@ class AccountMapReportTests(unittest.TestCase):
         attack = '<script>alert(1)</script> [go](javascript:abc)'
         data = report['account_map']
         data['projects'][0]['id'] = attack
-        data['projects'][0]['works'][0].update(title=attack, tools=[attack], evidence=[attack])
+        bad = dict(label=attack, basis=attack, count=attack, status=attack, evidence=[attack])
+        data['activities'] = [dict(bad, sessions=attack, projects=attack, links=[[attack, 'W01']])]
+        data['projects'][0]['works'][0].update(title=attack, tools=[attack], evidence=[attack],
+                                               actions=[bad, dict(bad, basis='skill')])
         data['candidates'][0].update(text=attack, count=attack)
         for text in (render_report(report), render_markdown(report)):
             self.assertNotIn('<script', text)

@@ -5,8 +5,10 @@ HTML만 요청했다면 이 문서를 읽거나 추가 승인을 받지 않습�
 현재 HTML을 확인한 사용자가 PPTX 내보내기를 요청하면 다음 명령을 한 번 실행합니다. 이미 받은 승인과 검사를 다시 요구하지 않습니다.
 
 ```text
-node "스킬폴더/scripts/export_pptx.cjs" --input "presentation/outputs/발표본.html" --output "presentation/outputs/발표본.pptx"
+node "스킬폴더/scripts/export_pptx.cjs" --input "presentation/outputs/발표본.html" --brief --output "presentation/outputs/발표본.pptx"
 ```
+
+`--brief`는 표와 줄바꿈 보정에서 건너뛴 건수, 경고가 있는 장 번호와 대표 예를 반환합니다. 상세 변환 기록이 필요한 작업에만 처음부터 이 옵션을 뺍니다.
 
 Node.js와 설치된 `playwright` 또는 `playwright-core`, Chrome 또는 Edge가 필요합니다. 없다면 부족한 항목을 알리고 HTML은 그대로 전달합니다. 자동 전역 설치와 브라우저 다운로드는 하지 않습니다. 기존 실행 파일과 의존성이 별도 위치에 있으면 `--browser "실행파일" --node-modules "node_modules폴더"`를 추가합니다.
 

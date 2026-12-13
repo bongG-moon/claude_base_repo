@@ -72,7 +72,7 @@ class ExecutionTests(unittest.TestCase):
         records = [{'type': kind, 'sessionId': 'sample', 'attachment': {'type': 'hook_context', 'content': 'PRIVATE PROMPT'},
                     'rendered': '재고 CSV를 읽고 HTML 작성해줘 PRIVATE', 'renderedRole': 'user'}
                    for kind in ('attachment', 'last-prompt', 'atis-latch', 'cost-state', 'mode',
-                                'permission-mode', 'ai-title', 'api-request-shape', 'file-history-delta')]
+                                'permission-mode', 'ai-title', 'api-request-shape', 'file-history-delta', 'data-flow-records')]
         report = self.collect([user(), *records,
                                call('Bash', {'command': 'python work.py', 'description': '교육 신청 인원을 부서별로 집계'}), result(),
                                *saved_skill()])

@@ -147,13 +147,24 @@ def test_https_and_ipv6_loopback_auth_are_allowed_without_external_network(tmp_p
             return io.BytesIO(b'{"data":[{"id":42}]}')
     monkeypatch.setattr(query.urllib.request, 'build_opener', lambda *args:FakeOpener())
     for i,url in enumerate(('https://example.test/data','http://[::1]:10000/data')):
-        output=tmp_path/f'allowed-{i}.jsonl'
+        output=tmp_path/'new-folder'/'outputs'/f'allowed-{i}.jsonl'
         result=query.main(['--url',url,'--output',str(output),'--bearer-env','WEB_QUERY_TEST_TOKEN','--page-size','2'])
         out=capsys.readouterr()
         assert result==0 and json.loads(out.out)['complete'] is True
         assert json.loads(output.read_text(encoding='utf-8'))=={'id':42}
         assert SECRET not in out.err+out.out
     assert len(observed)==2 and all(header=='Bearer '+SECRET for _,header in observed)
+
+
+def test_invalid_host_does_not_leak_url_or_create_output(tmp_path, capsys):
+    spec = importlib.util.spec_from_file_location('query_get', SCRIPT)
+    query = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(query)
+    destination = tmp_path / 'new' / 'file.jsonl'
+    assert query.main(['--url', 'https://[invalid?' + SECRET, '--output', str(destination)]) == 2
+    message = capsys.readouterr().err
+    assert json.loads(message)['code'] == 'invalid_url'
+    assert SECRET not in message and not destination.parent.exists()
 
 
 def test_preview_preserves_full_local_rows_and_reports_deadline(tmp_path, monkeypatch, capsys):

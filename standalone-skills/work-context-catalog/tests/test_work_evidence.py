@@ -6,6 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from work_catalog import Collector
+from work_evidence import inspect_case
 
 
 def request(cwd, text, session='native-claude-session', number=1):
@@ -153,6 +154,101 @@ class TestWorkEvidence(unittest.TestCase):
         self.assertNotIn('user@example.com', str(bundle))
         self.assertNotIn('server', str(bundle))
         self.assertNotIn('ssh://private', str(bundle))
+
+
+class TestCaseEvidence(unittest.TestCase):
+    sheet = """# 출하 검토
+## 업무 단계
+S1. 대상 조회
+S2. 불일치 검사
+S3. 보고
+## 판단 기준
+| 판단 ID | 직전 단계 | 조건 | 참일 때 | 거짓일 때 | 참 이동 | 거짓 이동 |
+| --- | --- | --- | --- | --- | --- | --- |
+| D1 | S2 | 차이가 있나요? | 횟수 확인 | 통과 | D2 | S3 |
+| D2 | D1 | 1회 이상인가요? | 보류 | 재검 | HOLD | S2 |
+## 업무 지식
+- 불일치가 남으면 담당자가 검토합니다.
+"""
+    results = 'id,group,status,rounds,value\nA1,X,통과,1,0\nB1,Y,보류,1,\nC1,X,통과,0,0\n'
+    trace = ('id,decision,round,answer\nA1,D1,0,참\nB1,D1,0,참\nC1,D1,0,거짓\nA1,D2,0,거짓\n'
+             'B1,D2,0,거짓\nA1,D1,1,거짓\nB1,D1,1,참\nB1,D2,1,참\n')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.case = Path(temp.name) / '출하'
+        self.case.mkdir()
+        self.spec = self.case / '업무서.md'
+        self.result = self.case / 'result.csv'
+        self.log = self.case / 'trace.csv'
+        self.spec.write_text(self.sheet, encoding='utf-8-sig')
+        self.result.write_text(self.results, encoding='utf-8-sig')
+        self.log.write_text(self.trace, encoding='utf-8-sig')
+
+    def test_interleaved_items_end_hold_and_repeat(self):
+        result = inspect_case(self.case)
+        self.assertEqual((result['id'], result['title']), ('출하', '출하 검토'))
+        self.assertEqual((result['rows'], result['decisions'], result['retries']), (3, 8, 2))
+        self.assertEqual(result['counts'], {'통과': 2, '보류': 1})
+        flow = result['flow']
+        self.assertEqual([p['label'] for d in flow['decisions'] for p in d['paths']],
+                         ['참 (3회)', '거짓 (2회)', '참 (1회)', '거짓 (2회)'])
+        self.assertEqual(flow['knowledge'][-1]['basis'], '판정 기록')
+        self.assertNotIn('A1', str(result))
+        self.assertEqual(flow['decisions'][1]['condition'], '1회 이상인가요?')
+
+    def test_bad_trace_and_outcome_rejected(self):
+        for bad, reason in [
+                (self.trace.replace('A1,D2,0', 'A1,D1,0'), 'D2'),
+                (self.trace.replace('A1,D1,1', 'A1,D1,0'), '회차'),
+                (self.trace.replace('B1,D2,1,참\n', ''), '종료'),
+                (self.trace.replace('C1,D1,0,거짓\n', ''), '기록'),
+                (self.trace + 'B1,D1,2,참\n', '종료 후'),
+                (self.trace.replace('A1,D2,0,거짓', 'A1,D2,0,yes'), '참 또는 거짓'),
+                (self.trace + 'Z9,D1,0,참\n', '없는 id'),
+                (self.trace.replace('decision', 'step'), '열'),
+                (self.trace + 'A1,0\n', '열 수')]:
+            self.log.write_text(bad, encoding='utf8')
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                inspect_case(self.case)
+        self.log.write_text(self.trace, encoding='utf8')
+        for bad, reason in [
+                (self.results.replace('통과,1', '통과,2'), '재처리'),
+                (self.results.replace('통과,1', '<script>,1'), '상태'),
+                (self.results.replace('통과,1', '통과,-1'), '회차'),
+                (self.results.replace('C1', 'B1'), '중복')]:
+            self.result.write_text(bad, encoding='utf8')
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                inspect_case(self.case)
+
+    def test_invalid_files_and_links(self):
+        self.log.unlink()
+        with self.assertRaisesRegex(ValueError, 'trace.csv'):
+            inspect_case(self.case)
+        self.log.write_bytes(b'\xff')
+        with self.assertRaisesRegex(ValueError, 'UTF-8'):
+            inspect_case(self.case)
+        self.log.unlink()
+        with self.log.open('wb') as stream:
+            stream.truncate(8 * 1024 * 1024 + 1)
+        with self.assertRaisesRegex(ValueError, '한도'):
+            inspect_case(self.case)
+        with self.assertRaisesRegex(ValueError, '상위 경로'):
+            inspect_case(self.case / '..' / self.case.name)
+        # Windows sandboxes can prohibit creating links, so inject the link metadata.
+        from unittest.mock import patch
+        import os
+        original = Path.lstat
+
+        def linked(path):
+            info = original(path)
+            if path == self.log:
+                return os.stat_result((*info[:3], 2, *info[4:]))
+            return info
+
+        with patch.object(Path, 'lstat', linked), self.assertRaisesRegex(ValueError, '연결'):
+            inspect_case(self.case)
 
 
 if __name__ == '__main__':

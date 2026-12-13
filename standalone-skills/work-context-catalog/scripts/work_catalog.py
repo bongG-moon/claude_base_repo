@@ -14,7 +14,7 @@ import sys
 from work_report import render_report, render_markdown, normalized_topics
 from work_process import MAX_REQUESTS, request_steps, sanitize_request, summarize_work
 from work_execution import ExecutionTrace, MAX_EXECUTIONS, merge_executions, sanitize_execution
-from work_evidence import EvidenceStore
+from work_evidence import EvidenceStore, inspect_case
 
 LIMITS = {"files": 1500, "entries": 10000, "depth": 8, "total_bytes": 16 * 1024 * 1024,
           "file_bytes": 512 * 1024, "session_files": 20000, "session_entries": 200000,
@@ -26,8 +26,8 @@ SKIP_DIRS = {'.git', '.svn', 'node_modules', '__pycache__', '.venv', 'venv', 'bu
 # They are not new requests. Ignore their bodies, including rendered attachments.
 PASSIVE_CLAUDE_RECORDS = {
     'attachment', 'last-prompt', 'atis-latch', 'cost-state', 'mode',
-    'permission-mode', 'ai-title', 'api-request', 'api-request-shape',
-    'api-request-blob', 'file-history-delta',
+    'permission-mode', 'ai-title', 'api-request', 'api-request-shape', 'api-request-route',
+    'api-request-blob', 'file-history-delta', 'session-owner', 'tools-used', 'data-flow-records',
 }
 TOPICS = {
     '자료 분석·정리': ('엑셀', 'excel', 'csv', '데이터', '집계', '전처리', '분석', 'query', 'sql'),
@@ -145,6 +145,12 @@ class Collector:
         self.import_bytes = 0
         self._evidence = EvidenceStore(clean, no_links) if collect_knowledge and include_sessions else None
         self.history = None
+        self.project_log_root = None
+        self.history_prefixes = {}
+        self.case_refs = {}
+        self.case_quotes = {}
+        self.capture_sheets = False
+        self.sheets = {}
         if history:
             from work_account import History
             self.history = History()
@@ -183,7 +189,7 @@ class Collector:
             return payload[:cap].rsplit(b'\n', 1)[0] if prefix and b'\n' in payload[:cap] else None
         return payload
 
-    def add_root(self, raw, scope, sessions_only=False, provider=None):
+    def add_root(self, raw, scope, sessions_only=False, provider=None, *, project_history=False):
         candidate = Path(raw).expanduser().absolute()
         try:
             no_links(candidate)
@@ -204,6 +210,13 @@ class Collector:
         self.roots.append(root_info)
         if scope == 'project':
             self.project_roots.append((identity, alias))
+            if project_history:
+                # This root is only a cwd boundary. Do not ingest work files, earlier reports,
+                # copies of conversations or test fixtures as if they were Claude sessions.
+                root_info.update(environment='현재 업무 폴더', sessions_only=True)
+                return
+        if project_history:
+            from work_request_history import _SID
         if self._evidence is not None:
             self._evidence.register(root, alias, scope, sessions_only)
         environment = set()
@@ -221,6 +234,8 @@ class Collector:
                             return
                         path = Path(entry.path)
                         try:
+                            if project_history and (path.suffix != '.jsonl' or not _SID.fullmatch(path.stem)):
+                                continue
                             no_links(path)
                             if (entry.name.lower() in SKIP_DIRS or (folder.name.lower() == 'work-context-catalog'
                                     and entry.name.lower() in ('outputs', '.work'))
@@ -228,6 +243,8 @@ class Collector:
                                 self.warnings['기본 제외 파일·폴더'] += 1
                                 continue
                             if entry.is_dir(follow_symlinks=False):
+                                if project_history:
+                                    continue
                                 if sessions_only and provider == 'Claude 세션' and entry.name.lower() == 'subagents':
                                     self.session_stats['subagent_folders_excluded'] += 1
                                     continue
@@ -238,6 +255,10 @@ class Collector:
                                 continue
                             if not entry.is_file(follow_symlinks=False):
                                 self.warnings['일반 파일 아닌 항목 제외'] += 1
+                                continue
+                            # On Windows DirEntry.stat can report zero for st_nlink.
+                            if project_history and path.stat().st_nlink != 1:
+                                self.warnings['연결된 기록 제외'] += 1
                                 continue
                             suffix = path.suffix.lower()
                             if sessions_only and suffix != '.jsonl':
@@ -293,6 +314,13 @@ class Collector:
 
     def read_session(self, path, origin):
         identity = os.path.normcase(str(path.absolute()))
+        prefix = ''
+        if self.project_log_root is not None and path.parent == self.project_log_root:
+            from work_request_history import _SID
+            if _SID.fullmatch(path.stem):
+                prefix = path.stem[:8]
+                duplicate = prefix in self.history_prefixes
+                self.history_prefixes[prefix] = None
         self.session_stats['files_found'] += 1
         if self.since is not None and path.stat().st_mtime < self.since:
             self.session_skips['before_modified_since'] += 1
@@ -316,6 +344,32 @@ class Collector:
         session_id, events, intents, labels, tools = None, set(), [], set(), defaultdict(set)
         session_ids = set()
         directories, pending_notes = set(), []
+        mentioned = {}
+        quotes = {}
+        readings, sheets = {}, {}
+        scope_dirs = set()
+        signals = {}
+        if self.history is not None:
+            from work_actions import invocation, requested_actions, call_labels, business_intent, receipt_actions
+            from work_skill_hints import embedded_hints
+            from work_decisions import action_key, audit_state, read_intent
+
+            def remember_body(content, key):
+                if not key or len(signals) >= self.limits['session_events']:
+                    return
+                name, hints = embedded_hints(extract_user_text(content))
+                if hints:
+                    signals.setdefault((key, name), (line_number, name, hints))
+
+            def business_call(event, payload):
+                if self.capture_sheets and event['tool'].lower() == 'read' and isinstance(payload, dict):
+                    raw = payload.get('file_path')
+                    if (isinstance(raw, str) and len(raw) <= 1024 and len(event['request_ids']) == 1
+                            and re.search(r'(^|[/\\])업무서\.md$', raw, re.I)):
+                        readings[event['id']] = (event['request_ids'][0], raw, cwd)
+                observed = call_labels(event, payload, clean)
+                if observed:
+                    signals[event['id']] = (line_number, action_key(event, payload), observed)
         projects = {origin['root']} if origin['root'].startswith('project-') else set()
         unmatched_cwd = False
         confirmed_cwd = False
@@ -386,6 +440,9 @@ class Collector:
                 if row.get('isSidechain') is True:
                     self.warnings['하위 작업자 세션 이벤트 제외'] += 1
                     continue
+                if (self.history is not None and row.get('isMeta') is True and row.get('type') == 'user'
+                        and isinstance(row.get('message'), dict) and len(trace.context) == 1):
+                    remember_body(row['message'].get('content'), trace.context[0])
                 if row.get('isMeta') is True or (self.history is not None and
                         (row.get('isCompactSummary') or row.get('isSynthetic') or row.get('isVisibleInTranscriptOnly'))):
                     flags['context'] = True
@@ -394,6 +451,8 @@ class Collector:
                 if row.get('type') in ('session_meta', 'turn_context') and isinstance(row.get('payload'), dict):
                     cwd = row['payload'].get('cwd', cwd)
                 if cwd:
+                    if self.capture_sheets and isinstance(cwd, str) and len(scope_dirs) < 3:
+                        scope_dirs.add(Path(cwd))
                     if self.history is not None and len(directories) < 2:
                         directory = self.history.directory(cwd)
                         if directory:
@@ -435,6 +494,33 @@ class Collector:
                         event_type = 'user'
                         user_text = extract_user_text(user_content)
                     else:
+                        if self.history is not None:
+                            for part in user_content:
+                                if not isinstance(part, dict) or part.get('type') != 'tool_result' or part.get('is_error'):
+                                    continue
+                                uid = part.get('tool_use_id')
+                                event = trace.by_call.get(digest('call:' + uid)) if isinstance(uid, str) and len(uid) <= 1024 else None
+                                if event and event['id'] in readings:
+                                    from work_route_spec import recorded_spec
+                                    rid, filename, workdir = readings[event['id']]
+                                    sheet = recorded_spec(part.get('content'))
+                                    if sheet and isinstance(workdir, str):
+                                        source = Path(workdir) / filename
+                                        if source.parent in self.case_refs or not self.case_refs:
+                                            if len(self.sheets) + len(sheets) < 24:
+                                                sheets[event['id']] = (rid, source.parent, sheet, line_number)
+                                            else:
+                                                self.warnings['기록 속 업무서 24개 초과'] += 1
+                                elif event and event['tool'].lower() == 'skill':
+                                    remember_body(part.get('content'), event['id'])
+                                elif event and event['id'] in signals and event['operation'] == 'Python 코드 실행':
+                                    extra = receipt_actions(event['target'].lower(), part.get('content'))
+                                    if extra:
+                                        signals[(event['id'], 'receipt')] = (line_number, '', extra)
+                                    if event['target'].lower() == 'audit.py' and '보고서 수치 검증' in signals[event['id']][2]:
+                                        outcome = audit_state(part.get('content'))
+                                        if outcome:
+                                            signals[(event['id'], 'business', 'outcome')] = (line_number, outcome)
                         # A result-only fragment is evidence of some work even
                         # when its invocation/request is outside this fragment.
                         flags['ambiguous'] = True
@@ -529,12 +615,37 @@ class Collector:
                             if len(work_requests) >= MAX_REQUESTS:
                                 workflow_partial = True
                                 continue
-                            summary = request_steps(block, clean)
+                            skill, intent = invocation(block) if self.history is not None else ('', block)
+                            policy = None
+                            if self.history is not None:
+                                if original_text.strip() == user_text and self.history.human(row):
+                                    intent, policy = read_intent(intent)
+                                intent = business_intent(intent, skill)
+                            verbs = [] if self.history is not None else None
+                            summary = request_steps(intent, clean, verbs=verbs)
                             summary.update(id=digest(event_id + ':work:' + str(block_index)), ordinal=user_ordinal * 100 + block_index)
                             work_requests.append(sanitize_request(summary, clean))
                             current_requests.append(summary['id'])
+                            if self.history is not None:
+                                labels_for_work = requested_actions(skill, intent, summary, verbs)
+                                if policy:
+                                    signals[summary['id'], 'business', 'policy'] = policy
+                                    if not labels_for_work and policy['rules']:
+                                        labels_for_work = ['조건별 업무 판단']
+                                signals[summary['id']] = (line_number, skill, labels_for_work)
                         if self.history is not None and original_text.strip() == user_text:
                             self.history.collect(pending_notes, row, user_text, event_id, line_number, current_requests)
+                            if self.case_refs and self.history.human(row) and isinstance(cwd, str):
+                                # Only match paths supplied by the caller. Log text never supplies a file to open.
+                                for folder in self.case_refs:
+                                    if folder.parent == Path(cwd) and re.search(
+                                            r'(?<![\w./\\-])' + re.escape(folder.name) + r'[/\\]업무서\.md(?:[을를의와과]|에서|대로)?(?![\w./\\-])',
+                                            user_text, re.I if os.name == 'nt' else 0):
+                                        mentioned.setdefault(folder, line_number)
+                                        if self.project_log_root and line_number == mentioned[folder]:
+                                            from work_history_links import _text
+                                            if excerpt := _text(row, []):
+                                                quotes[folder] = excerpt
                     else:
                         # Repeated envelopes refer to the same captured request.
                         prefix_ids = {digest(event_id + ':work:' + str(i)) for i in range(MAX_REQUESTS)}
@@ -542,7 +653,8 @@ class Collector:
                     trace.set_requests(current_requests)
                     if evidence and not pure_greeting(user_text):
                         evidence.request(user_text, line_number, event_id, len(current_requests))
-                trace.observe(row, event_id, allow_calls=bool(tool_names), max_calls=len(tool_names))
+                trace.observe(row, event_id, allow_calls=bool(tool_names), max_calls=len(tool_names),
+                              on_call=business_call if self.history is not None else None)
                 if evidence:
                     evidence.observe(row, line_number, allow_calls=bool(tool_names), max_calls=len(tool_names))
                 for index, name in enumerate(tool_names):
@@ -575,8 +687,28 @@ class Collector:
         if tools and not flags['greeting'] and not flags['meaningful']:
             flags['ambiguous'] = True
         key = digest('session:' + session_id) if session_id else file_hash.hexdigest()
+        if prefix and not duplicate and not partial[0] and session_id == path.stem:
+            self.history_prefixes[prefix] = key
         if self.history is not None:
-            self.history.accept(key, directories, pending_notes)
+            if not partial[0]:
+                if self.capture_sheets and not self.case_refs and len(scope_dirs) == 2:
+                    for _, folder, _, _ in sheets.values():
+                        if scope_dirs == {folder.parent, folder}:
+                            directories = {self.history.directory(str(folder.parent))}
+                            break
+                for folder, line in mentioned.items():
+                    parent = self.history.directory(str(folder.parent))
+                    if scope_dirs <= {folder.parent, folder}:
+                        self.case_refs[folder].setdefault(key, line)
+                        if folder in quotes:
+                            self.case_quotes[folder, key] = quotes[folder]
+                        directories = {parent}
+                completed = {e['id'] for e in trace.events.values() if e['status'] == 'returned'}
+                for eid, (rid, folder, sheet, line) in sheets.items():
+                    if eid in completed and (not self.case_refs or key in self.case_refs[folder]):
+                        self.sheets[key, eid] = (folder, sheet, line)
+                        signals[rid, 'sheet-title'] = sheet[0]
+            self.history.accept(key, directories, pending_notes, signals)
         if evidence:
             self._evidence.finish(evidence, key, partial[0])
         previous = self.session_flags.setdefault(key, dict.fromkeys(flags, False))
@@ -808,26 +940,38 @@ def remove_context_blocks(text):
     return text
 
 
-def discover_session_roots(collector, environ=None, home=None, *, provider_filter='all'):
+def discover_session_roots(collector, environ=None, home=None, *, provider_filter='all', project=None):
     environ = os.environ if environ is None else environ
     home = Path.home() if home is None else Path(home)
     collector.auto_discovery = True
     for provider, variable, default, children in (
             ('Claude 세션', 'CLAUDE_CONFIG_DIR', home / '.claude', ('projects',)),
             ('Codex 세션', 'CODEX_HOME', home / '.codex', ('sessions', 'archived_sessions'))):
-        if provider_filter == 'claude' and variable != 'CLAUDE_CONFIG_DIR':
+        if (provider_filter == 'claude' or project is not None) and variable != 'CLAUDE_CONFIG_DIR':
             continue
         value = environ.get(variable)
         base = Path(value) if value is not None else default
         # A configured root supersedes that provider's default even if unusable.
         # Never silently inspect another profile after an override is rejected.
         try:
-            if not base.is_absolute() or str(base).startswith(('\\\\', '//')) or base == Path(base.anchor) or base == home or base in home.parents:
+            if not base.is_absolute() or '..' in base.parts or str(base).startswith(('\\\\', '//')) or base == Path(base.anchor) or base == home or base in home.parents:
                 raise ValueError('broad or nonlocal configured path')
             no_links(base)
         except (OSError, ValueError):
             collector.warnings[provider + ' 저장소 없음 또는 안전하지 않은 설정 경로'] += 1
             continue
+        if project is not None:
+            from work_request_history import _key
+            # Never scan sibling projects or fall back to the full account on an unknown key.
+            key = _key(project)
+            if not collector.project_roots or not 1 <= len(key) <= 200:
+                collector.warnings['현재 프로젝트의 기록 경로 미확인'] += 1
+                return
+            collector.add_root(base / 'projects' / key, 'profile', sessions_only=True,
+                               provider=provider, project_history=True)
+            return
+        if variable == 'CLAUDE_CONFIG_DIR' and getattr(collector, 'history', None) is not None:
+            collector.history.shared_roots.append(base / 'skills')
         for child in children:
             target = base / child
             if not target.exists():
@@ -836,9 +980,24 @@ def discover_session_roots(collector, environ=None, home=None, *, provider_filte
             collector.add_root(target, 'profile', sessions_only=True, provider=provider)
 
 
-def render(report):
+def render(report, *, markdown_text=None):
     # Presentation is isolated from collection; importing this module adds no scans.
-    return render_report(report)
+    return render_report(report, markdown_text=markdown_text)
+
+
+def installation_base(script=None):
+    """Keep personal exports outside the immutable, redistributable skill tree."""
+    skill = Path(script or __file__).absolute().parents[1]
+    if skill.parent.name == 'skills' and skill.parent.parent.name == 'source':
+        skill = skill.parents[2]  # install/source/skills/work-context-catalog
+    if skill.parent.name == 'skills':
+        config = skill.parent.parent
+        personal = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').absolute()
+        if config.name == '.claude' and config != personal:
+            return config.parent
+        return config
+    # Running a loose source copy or an unpacked ZIP has no installed scope.
+    return Path.cwd()
 
 
 def new_destination(value):
@@ -855,14 +1014,21 @@ def new_destination(value):
 
 
 def write_products(output, catalog_bytes, report):
-    page = render(report)
     markdown = render_markdown(report)
+    page = render(report, markdown_text=markdown)
     output.mkdir(parents=True)
-    (output / 'catalog.json').write_bytes(catalog_bytes)
     (output / '업무현황.html').write_text(page, encoding='utf-8', newline='\n')
     (output / '업무자산.md').write_text(markdown, encoding='utf-8', newline='\n')
+    if report.get('documents_only'):
+        return [title for title, header in [('대조', '## 요청 조건과 구현 대조'),
+                ('처리 이력', '## 업무별 분기와 처리 결과'), ('업무 지도', '## 프로젝트별 업무 지도'),
+                ('기억과 지식', '### 개인 기억과 업무 지식 후보')] if '\n' + header + '\n' in markdown]
+    (output / 'catalog.json').write_bytes(catalog_bytes)
     if 'account_map' in report:
         details = report['account_map']
+        actions = {key: details[key] for key in ('projects', 'activities', 'activity_count', 'skills_seen',
+                   'skills_described', 'session_ids', 'partial', 'omitted') if key in details}
+        (output / '업무동작.json').write_text(json.dumps(actions, ensure_ascii=False, indent=2), encoding='utf-8')
         review = {'version': 1, 'review_required': True, 'catalog_sha256': digest(catalog_bytes),
                   'candidates': details['candidates'], 'session_ids': details['session_ids'],
                   'partial': details['partial'], 'omitted': details['omitted']}
@@ -953,6 +1119,31 @@ def refine(argv):
     return 0
 
 
+def _project_cases(root, collector):
+    """Local inventory only. A folder is eligible later only with a request and a recorded sheet."""
+    candidates = []
+    try:
+        with os.scandir(root) as entries:
+            for n, entry in enumerate(entries):
+                if n >= 512 or len(candidates) >= 24:
+                    collector.warnings['업무서 후보 탐색 한도 도달'] += 1
+                    break
+                if not re.fullmatch(r'\w[\w. -]{0,79}', entry.name) or entry.name.lower() in SKIP_DIRS | {'outputs','work-context-catalog'}:
+                    continue
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                folder = root / entry.name
+                try:
+                    no_links(folder)
+                    if all((folder / file).is_file() for file in ('업무서.md','trace.csv','result.csv')):
+                        candidates.append(folder)
+                except (ValueError, OSError):
+                    continue
+    except OSError:
+        collector.warnings['업무서 후보 폴더 접근 불가'] += 1
+    return sorted(candidates)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == 'refine':
@@ -964,6 +1155,23 @@ def main(argv=None):
     parser.add_argument('--provider', choices=('claude', 'all'), default='claude',
                         help='자동 탐색은 Claude Code만 사용합니다. all은 Codex 기록도 포함합니다.')
     parser.add_argument('--profile-root', action='append', default=[])
+    parser.add_argument('--logic', action='append', default=[], metavar='DIR',
+                        help='폴더별 Python과 엑셀 조건 대조. 대화 기준에는 --probe 후 --from-chat')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--probe', action='store_true', help='입력 열과 비교할 분기만 요약하고 종료')
+    mode.add_argument('--from-chat', action='store_true', help='현재 모델이 해석한 사용자 조건을 표준입력에서 읽어 대조')
+    parser.add_argument('--recent', action='store_true', help='현재 프로젝트의 최근 사용자 요청을 근거로 사용')
+    parser.add_argument('--past', action='store_true', help='현재 프로젝트의 이전 요청과 당시 참조한 Python, XLSX를 함께 찾기')
+    parser.add_argument('--project', action='store_true', help='현재 프로젝트의 통합 업무 지도와 조건 대조')
+    parser.add_argument('--with-map', action='store_true', help='이전 요청 대조와 기본 업무 지도를 같은 문서에 저장')
+    parser.add_argument('--snapshot', help='이전 요청과 파일을 같은 입력에 연결하는 확인값')
+    parser.add_argument('--request-session', help='현재 프로젝트 내 특정 세션의 사용자 요청만 확인')
+    parser.add_argument('--pick', action='append', default=[], help='여러 파일 중 선택. 입력번호:파일명')
+    parser.add_argument('--tab', action='append', default=[], help='여러 시트 중 선택. 입력번호:시트명')
+    parser.add_argument('--case', action='append', default=[], metavar='DIR',
+                        help='지정 폴더의 업무서.md, trace.csv, result.csv로 분기와 회차 대조. 폴더마다 한 번 지정')
+    parser.add_argument('--recorded-procedures', action='store_true',
+                        help='선택한 세션의 업무서.md 읽기 응답에서 판단표 복원. 로그 속 경로는 열지 않음')
     parser.add_argument('--state-root', action='append', default=[])
     parser.add_argument('--catalog', action='append', default=[])
     selection = parser.add_mutually_exclusive_group()
@@ -971,36 +1179,112 @@ def main(argv=None):
     selection.add_argument('--no-sessions', dest='include_sessions', action='store_false', help='세션 읽기와 자동 발견 모두 생략')
     parser.set_defaults(include_sessions=True)
     parser.add_argument('--no-auto-sessions', action='store_true', help='지정한 폴더만 사용; 알려진 프로필도 자동 발견하지 않음')
-    parser.add_argument('--session-scope', choices=('account', 'project'), default='account',
-                        help='project는 --root 아래 cwd가 확인된 단일 프로젝트의 세션만 포함')
+    parser.add_argument('--session-scope', choices=('account', 'project'),
+                        help='project는 지정한 프로젝트의 세션만 포함합니다. --past --with-map에서는 현재 폴더를 사용합니다.')
     parser.add_argument('--modified-since', type=datetime.fromisoformat, help='지정 날짜 이후 수정된 세션 파일만 열기 (로컬 날짜 YYYY-MM-DD)')
     for option, key in (('files', 'session_files'), ('bytes', 'session_bytes'), ('line-bytes', 'line_bytes'),
                         ('events', 'session_events'), ('entries', 'session_entries')):
         parser.add_argument('--max-session-' + option, type=int, default=LIMITS[key], dest=key)
     parser.add_argument('--max-catalog-bytes', type=int, default=LIMITS['catalog_bytes'], dest='catalog_bytes')
     parser.add_argument('--include-intents', action='store_true')
+    parser.add_argument('--include-json', action='store_true',
+                        help='업무 지도에 후처리용 목록, 업무 동작과 개인화 후보 JSON 파일도 저장')
     parser.add_argument('--summary-only', action='store_true', help='기존 분류와 상세 흐름만 생성')
     parser.add_argument('--evidence-out', help='해석용 로컬 근거 파일. 결과 폴더 밖에 새 파일로 저장')
-    parser.add_argument('--output', help='새 결과 폴더. 생략하면 work-context-catalog/outputs 아래에 생성')
+    parser.add_argument('--output', help='새 결과 폴더. 생략하면 설치한 위치 기준 work-context-catalog/outputs에 생성')
     args = parser.parse_args(argv)
+    if args.project:
+        if args.session_scope == 'account':
+            parser.error('--project와 계정 전체 범위를 함께 지정할 수 없습니다.')
+        args.past, args.with_map, args.session_scope = True, True, 'project'
+    args.session_scope = args.session_scope or 'account'
+    chat_configs, past_warnings = None, []
+    project_map = args.past and args.with_map and args.session_scope == 'project'
+    if (args.with_map or args.snapshot) and not args.past:
+        parser.error('--with-map과 --snapshot은 --past에서만 사용하세요.')
+    if args.past:
+        if (args.logic or args.pick or args.tab or args.recent or args.request_session or args.probe
+                or args.root or args.profile_root or args.state_root or args.catalog or args.summary_only
+                or args.no_auto_sessions or not args.include_sessions or args.evidence_out or args.include_json
+                or args.recorded_procedures or args.modified_since or args.provider != 'claude'
+                or (not project_map and (args.case or args.session_scope == 'project'))
+                or bool(args.snapshot) != args.from_chat):
+            parser.error('--past는 현재 프로젝트 기록 전용입니다. 대조 시 --from-chat과 --snapshot을 함께 사용하세요.')
+        if project_map:
+            args.root = [Path.cwd()]
+            # The optional case paths are echoed back in a shell command. Keep them
+            # project-relative and shell-neutral. Never follow a directory from the log.
+            if len(args.case) > 12 or len(set(map(Path, args.case))) != len(args.case):
+                parser.error('--case에 서로 다른 폴더를 12개까지 지정하세요.')
+            for i, raw in enumerate(args.case):
+                name = Path(raw).as_posix()
+                if (not re.fullmatch(r'\w[\w.-]*(?:/\w[\w.-]*)*', name)
+                        or any(part.endswith('.') for part in name.split('/'))
+                        or set(part.lower() for part in name.split('/')) & (SKIP_DIRS | {'work-context-catalog', 'outputs'})):
+                    parser.error('--case에는 현재 프로젝트 안의 일반 업무 폴더를 상대 경로로 지정하세요.')
+                try:
+                    folder = Path.cwd() / name
+                    no_links(folder)
+                    if not folder.is_dir() or not folder.resolve(strict=True).is_relative_to(Path.cwd()):
+                        raise ValueError
+                except (OSError, ValueError):
+                    parser.error('--case 폴더가 없거나 프로젝트 안의 일반 폴더가 아닙니다.')
+                args.case[i] = name
+        from work_request import past
+        try:
+            prepared = past(args)
+        except (ValueError, OSError) as exc:
+            parser.exit(2, json.dumps(dict(status='needs_input', reason=str(exc)[:150]), ensure_ascii=False)+'\n')
+        if prepared is None:
+            return 0
+        args.logic, chat_configs, past_warnings = prepared
+    elif (args.probe or args.from_chat or args.pick or args.tab or args.recent or args.request_session) and not args.logic:
+        parser.error('대화 조건 대조에 --logic 업무 폴더가 필요합니다.')
+    if (args.recent or args.request_session) and (args.no_auto_sessions or not args.include_sessions):
+        parser.error('기록을 읽지 않는 요청에는 --recent 또는 --request-session을 사용하지 마세요.')
     if args.session_scope == 'project' and (len(args.root) != 1 or args.catalog):
         parser.error('프로젝트 세션 범위에는 업무 폴더 하나를 --root로 지정하세요. 기존 catalog 합산은 별도 실행입니다.')
     local_collection = bool(args.root or args.profile_root or args.state_root) or not args.catalog
-    automatic = local_collection and args.include_sessions and not args.no_auto_sessions and not args.profile_root
+    automatic = local_collection and args.include_sessions and not args.no_auto_sessions and not args.profile_root and (args.with_map or not (args.case or args.logic))
     account_history = automatic and not (args.root or args.state_root or args.catalog)
-    make_map = (account_history or args.session_scope == 'project') and args.include_sessions and not args.summary_only
-    if not any((args.root, args.profile_root, args.state_root, args.catalog)) and not automatic:
+    make_map = (account_history or args.session_scope == 'project' or (args.profile_root and not args.catalog)) and args.include_sessions and not args.summary_only
+    if args.logic and args.past:
+        make_map = True
+    elif args.logic:
+        if (args.catalog or args.summary_only or args.evidence_out or args.include_json or args.recorded_procedures
+                or len(args.logic) > 12 or len({Path(x).absolute() for x in args.logic}) != len(args.logic)):
+            parser.error('--logic에는 중복 없이 폴더를 12개까지 지정합니다. 결과는 Markdown과 HTML로만 저장합니다.')
+        if (args.probe or args.from_chat or args.recent or args.request_session or args.pick or args.tab
+                or any(not (Path(d) / '판단기준.json').is_file() for d in args.logic)):
+            from work_request import prepare
+            if args.root or args.profile_root or args.state_root:
+                parser.error('대화 대조에는 --logic 입력만 사용하세요. 별도 기록 저장소는 함께 수집하지 않습니다.')
+            try:
+                chat_configs = prepare(args)
+            except (ValueError, OSError) as exc:
+                parser.exit(2, json.dumps(dict(status='needs_input', reason=str(exc)[:150]), ensure_ascii=False)+'\n')
+            if not args.from_chat:
+                return 0
+        make_map = True
+    if args.case:
+        if args.catalog or args.summary_only or args.evidence_out or len(args.case) > 12:
+            parser.error('--case는 한 번에 12개까지 업무 지도에서 사용합니다. 목록 합산, 요약 전용, 근거 내보내기와는 별도입니다.')
+        make_map = True
+    if args.recorded_procedures and (not make_map or args.case or not args.include_sessions
+                                    or not (args.profile_root or args.session_scope == 'project')):
+        parser.error('--recorded-procedures는 지정한 프로필 또는 단일 프로젝트 세션에서만 사용합니다. --case와는 별도입니다.')
+    if not any((args.root, args.profile_root, args.state_root, args.catalog, args.case, args.logic)) and not automatic:
         parser.error('읽을 폴더 또는 검토한 catalog.json을 지정하세요.')
     if args.include_intents and not args.include_sessions:
         parser.error('--include-intents와 --no-sessions는 함께 사용할 수 없습니다.')
-    collect_knowledge = bool(args.root and args.include_sessions and not args.summary_only)
+    collect_knowledge = bool(args.root and args.include_sessions and not args.summary_only and not project_map)
     if args.evidence_out and not collect_knowledge:
         parser.error('--evidence-out은 업무 폴더와 세션을 함께 확인할 때 사용합니다.')
     keys = ('session_files', 'session_bytes', 'line_bytes', 'session_events', 'session_entries', 'catalog_bytes')
     if any(getattr(args, key) <= 0 for key in keys):
         parser.error('수집 상한은 1 이상의 정수로 지정하세요.')
     try:
-        base = Path.home() if account_history else Path.cwd()
+        base = installation_base()
         output = new_destination(args.output or base / 'work-context-catalog' / 'outputs' /
                                  datetime.now().strftime('run-%Y%m%d-%H%M%S-%f'))
         evidence_path = new_destination(args.evidence_out) if args.evidence_out else None
@@ -1012,26 +1296,155 @@ def main(argv=None):
                           include_intents=args.include_intents, collect_knowledge=collect_knowledge,
                           session_scope=args.session_scope, since=args.modified_since.timestamp() if args.modified_since else None,
                           history=make_map)
+    if make_map:
+        if args.past and args.with_map:
+            from work_request_history import _key
+            profile = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
+            collector.project_log_root = profile / 'projects' / _key(Path.cwd())
+        if project_map and not args.case:
+            collector.case_refs = {folder:{} for folder in _project_cases(Path.cwd(), collector)}
+        collector.capture_sheets = bool(collector.case_refs or args.case or args.recorded_procedures)
+        for case in args.case:
+            folder = Path(case).absolute()
+            if folder in collector.case_refs:
+                parser.error('같은 업무 폴더를 두 번 지정했습니다.')
+            collector.case_refs[folder] = {}
+        for root in args.profile_root:
+            collector.history.shared_roots.append(Path(root).absolute() / 'skills')
+        skill_roots = args.root if project_map else [base, *args.root, *([Path.cwd()] if account_history else [])]
+        for root in skill_roots:
+            project = Path(root).absolute()
+            collector.history.project_skills[collector.history.directory(str(project))] = project / '.claude' / 'skills'
     for scope, roots in (('project', args.root), ('profile', args.profile_root), ('state', args.state_root)):
         for root in roots:
-            collector.add_root(root, scope, sessions_only=(args.session_scope == 'project' and scope == 'profile'))
+            collector.add_root(root, scope, sessions_only=(args.session_scope == 'project' and scope == 'profile'),
+                               project_history=project_map)
     if automatic:
-        discover_session_roots(collector, provider_filter=args.provider)
+        if project_map:
+            discover_session_roots(collector, provider_filter=args.provider, project=Path.cwd())
+        else:
+            discover_session_roots(collector, provider_filter=args.provider)
     for path in args.catalog:
         collector.add_catalog(path)
     result = collector.result()
     if automatic:
         result['coverage']['auto_provider'] = args.provider
-    catalog_bytes = json.dumps(result, ensure_ascii=False, indent=2).encode('utf-8')
+    # The evidence/refine path needs its original, byte-stable baseline catalog.
+    documents_only = make_map and not (args.include_json or args.evidence_out)
+    if documents_only:
+        result['documents_only'] = True
+        catalog_bytes = None
+    else:
+        catalog_bytes = json.dumps(result, ensure_ascii=False, indent=2).encode('utf-8')
     history_summary = {}
     if make_map:
         details = result['account_map'] = collector.history.build(result)
+        aliases = {key: sid for sid, key in details['session_ids'].items()}
+        if args.past and args.with_map:
+            details['history_aliases'] = {prefix: aliases[key] for prefix, key in collector.history_prefixes.items()
+                                          if key in aliases}
+        if project_map and not args.case:
+            recorded = {folder for (key, _), (folder, _, _) in collector.sheets.items() if key in aliases}
+            eligible = [folder for folder, refs in collector.case_refs.items() if refs and folder in recorded]
+            if len(eligible)>12:
+                details['partial'] = True
+                collector.warnings['기록과 연결된 업무서 12개 초과'] += 1
+            args.case = eligible[:12]
+            collector.case_refs = {p:collector.case_refs[p] for p in args.case}
+        if args.case or args.recorded_procedures:
+            cases, errors = [], []
+            if collector.warnings.get('기록 속 업무서 24개 초과'):
+                errors.append('기록 속 업무서가 24개를 넘어 일부를 대조하지 못했습니다. 세션 범위를 줄이세요.')
+            if args.recorded_procedures:
+                for (key, _), (_, (title, flow, _hash), line) in collector.sheets.items():
+                    if key in aliases:
+                        cases.append(dict(title=title, flow=flow, counts={}, requests=[f'{aliases[key]}:L{line}'],
+                                          summary=f"판단 {len(flow['decisions'])}개 / 건별 처리 이력 미대조"))
+                if not cases:
+                    errors.append('선택한 세션에서 온전한 업무서 판단표를 찾지 못했습니다.')
+            for i, (folder, refs) in enumerate(collector.case_refs.items(), 1):
+                try:
+                    case = inspect_case(folder)
+                except (ValueError, OSError) as exc:
+                    reason = str(exc) if isinstance(exc, ValueError) else '폴더를 읽을 수 없습니다.'
+                    errors.append(f'{i}번째 업무 확인 필요 / {reason}')
+                    continue
+                seen = [(key, sheet[2]) for (key, _), (path, sheet, _) in collector.sheets.items() if path == folder]
+                digest_now = case.pop('fingerprint')
+                if any(old != digest_now for _, old in seen):
+                    errors.append(f'{i}번째 업무의 현재 업무서와 기록 속 업무서가 다릅니다. 당시 버전을 확인하세요.')
+                    continue
+                case['requests'] = [f'{sid}:L{refs[key]}' for sid, key in details['session_ids'].items() if key in refs][:5]
+                case['matched'] = bool(seen)
+                # D1 etc. are only meaningful within an input. A common title, file name
+                # or decision number cannot establish a match between different folders.
+                matching = [j for j, path in enumerate(args.logic, 1) if Path(path).absolute() == folder]
+                if len(matching) == 1:
+                    case['logic_input'] = matching[0]
+                if project_map:
+                    case['folder'] = folder.relative_to(Path.cwd()).as_posix()
+                    case['user_quotes'] = [(f'{aliases[key]}:L{line}', collector.case_quotes[folder,key])
+                                           for key,line in refs.items()
+                                           if key in aliases and (folder,key) in collector.case_quotes][:3]
+                    from work_rule_python import case_source
+                    metadata = {}
+                    case['source_sites'] = case_source(folder, [d['id'] for d in case['flow']['decisions']], metadata=metadata)
+                    case['shape'] = metadata.get('shape','')
+                cases.append(case)
+            details.update(cases=cases, case_errors=errors, recorded_only=args.recorded_procedures,
+                           partial=bool(errors or details['partial']))
         counts = Counter(note['kind'] for note in details['candidates'])
         history_summary = {'provider': args.provider if automatic else 'explicit',
             'history_status': 'partial' if details['partial'] else 'ready' if details['session_ids'] else 'empty',
             'projects': details['project_count'], 'memory_candidates': counts['personal-memory'],
             'knowledge_note_candidates': counts['personal-knowledge'], 'map_omitted': details['omitted'],
-            'review_file': str(output / '개인화후보.json')}
+            'sop_count': sum(bool(work.get('sop')) for project in details['projects'] for work in project['works']),
+            'decision_count': sum(len(f['decisions']) for p in details['projects'] for w in p['works'] for f in w.get('flows', [])),
+            'activities': details['activity_count'], 'skills_seen': details['skills_seen'],
+            'skills_described': details['skills_described'],
+            'top_actions': [{k: a[k] for k in ('label', 'count', 'sessions', 'status')}
+                            for a in details['activities'][:5]]}
+        if args.case:
+            history_summary.update(case_status='partial' if errors else 'checked', case_count=len(cases),
+                                   case_errors=errors, case_requests=sum(bool(c['requests']) for c in cases),
+                                   case_decisions=sum(len(c['flow']['decisions']) for c in cases),
+                                   trace_decisions=sum(c['decisions'] for c in cases),
+                                   trace_rows=sum(c['rows'] for c in cases), trace_retries=sum(c['retries'] for c in cases))
+            history_summary['case_versions_matched'] = sum(c['matched'] for c in cases)
+        if args.recorded_procedures:
+            history_summary.update(recorded_sheets=len(cases), recorded_decisions=sum(len(c['flow']['decisions']) for c in cases))
+        if args.case or args.recorded_procedures:
+            history_summary['decision_count'] += sum(len(c['flow']['decisions']) for c in cases)
+        if args.logic:
+            from work_rule_audit import audit
+            if project_map and details.get('cases'):
+                for config in chat_configs or []:
+                    config['compare_versions'] = True
+            details['logic'], receipt = audit(args.logic, chat_configs)
+            if project_map:
+                from work_decision_view import connect_versions
+                connect_versions(details)
+            if not (args.root or args.state_root or args.profile_root or args.with_map):
+                result['logic_only'] = True
+            if chat_configs:
+                receipt['basis'] = 'project_user_quotes' if args.past or args.recent or args.request_session else 'chat_interpretation'
+            if not args.with_map:
+                history_summary = {k: v for k, v in history_summary.items()
+                                   if k in ('case_status', 'case_count', 'case_errors', 'trace_decisions', 'trace_rows', 'trace_retries')}
+            history_summary.update(receipt)
+        if args.past:
+            if any(cfg.get('closed_assumptions') for cfg in chat_configs or []):
+                history_summary['assumption_history'] = '임시 가정과 종료 근거를 두 보고서에 포함했습니다. 별도 편집 없이 요약만 전달하세요.'
+            history_summary.update(linked_inputs=len(args.logic), history_warnings=past_warnings,
+                                   implementation_scope='current_project_files')
+        if not result.get('logic_only'):
+            from work_candidates import enrich_knowledge
+            enrich_knowledge(details, collector.history.session_projects)
+            history_summary.update(
+                knowledge_note_candidates=sum(n['kind'] == 'personal-knowledge' for n in details['candidates']),
+                map_omitted=details['omitted'])
+        if not documents_only:
+            history_summary.update(review_file=str(output / '개인화후보.json'), actions_file=str(output / '업무동작.json'))
     analysis = None
     if collect_knowledge:
         from work_knowledge import analyze
@@ -1047,13 +1460,41 @@ def main(argv=None):
             with evidence_path.open('xb') as stream:
                 stream.write(payload)
         result['knowledge_analysis'] = analysis
-    write_products(output, catalog_bytes, result)
+    try:
+        if not args.output:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            no_links(output.parent)
+            try:
+                with (output.parent / '.gitignore').open('x', encoding='utf8') as f:
+                    f.write('*\n')
+            except FileExistsError:
+                pass
+        sections = write_products(output, catalog_bytes, result)
+        if documents_only or args.logic:
+            sizes = [(output / name).stat().st_size for name in ('업무현황.html', '업무자산.md')]
+            if not all(sizes):
+                parser.error('HTML 또는 Markdown 파일이 비어 있습니다. 저장 위치를 확인하세요.')
+            history_summary['saved_bytes'] = dict(html=sizes[0], md=sizes[1])
+            if documents_only:
+                history_summary['sections'] = sections
+                if collector.warnings:
+                    history_summary['warnings'] = dict(collector.warnings.most_common(3))
+    except OSError as exc:
+        parser.error(f'결과 저장 실패 ({exc.strerror}). 쓰기 가능한 새 폴더를 --output으로 지정하세요.')
+    if documents_only:
+        print(json.dumps({'status': 'created', **history_summary, 'observed_sessions': result['summary']['observed_sessions'],
+                          'session_scope': ('project_quotes' if (args.past and not args.with_map) or args.recent or args.request_session else
+                                            'none' if args.logic and not (args.with_map or args.root or args.profile_root or args.state_root)
+                                            else args.session_scope), 'warning_categories': len(collector.warnings),
+                          'report': str(output / '업무현황.html'), 'markdown': str(output / '업무자산.md')},
+                         ensure_ascii=False, separators=(',', ':')))
+        return 0
     print(json.dumps({'status': 'created', 'defined_assets': result['summary']['defined_assets'],
         'observed_sessions': result['summary']['observed_sessions'], 'warning_categories': len(collector.warnings),
         'topic_definitions': result['summary']['topic_definitions'],
         'topic_sessions': result['summary']['topic_sessions'],
         'process_workflows': result['summary']['process_workflows'],
-        'workflow_examples': [{'title': w.get('asset_title') or w['title'], 'observed_groups': w['occurrences'],
+        'workflow_examples': [] if make_map else [{'title': w.get('asset_title') or w['title'], 'observed_groups': w['occurrences'],
             'steps': [s['target'] + ' · ' + s['operation'] for s in w['steps'][:6]]}
             for w in result['work_analysis']['workflows'][:5]],
         'excluded_work_candidates': result['work_analysis']['excluded_candidates'],

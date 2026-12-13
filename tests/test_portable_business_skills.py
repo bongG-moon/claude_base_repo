@@ -57,6 +57,18 @@ class PortableBusinessTests(unittest.TestCase):
         self.run_script(skill / "scripts/author_skill.py", "--destination", self.work / "bad", "--name", "../bad", "--description", "설명", "--body", body, ok=False)
         self.assertFalse((self.work / "bad").exists())
 
+    def test_new_project_does_not_need_separate_skill_folder_preparation(self):
+        script = self.copy_skill("asset-factory") / "scripts/author_skill.py"
+        dst = self.work / ".claude" / "skills" / "weekly-report"
+        body = self.work / "body.md"
+        body.write_text("업무를 요약합니다.", encoding="utf-8")
+        args = ["--name", "weekly-report", "--description", "주간 보고", "--body", body]
+        self.run_script(script, "--destination", dst, *args)
+        self.assertTrue((dst / "SKILL.md").is_file())
+        missing = self.work / "missing"
+        self.run_script(script, "--destination", missing / ".claude/skills/weekly-report", *args, ok=False)
+        self.assertFalse(missing.exists())
+
     def test_standard_mcp_starter_is_self_contained_and_not_registered(self):
         skill = self.copy_skill("asset-factory")
         destination = self.work / "my-tools"
@@ -93,9 +105,11 @@ class PortableBusinessTests(unittest.TestCase):
         (files / "기존폴더").mkdir()
         plan, receipt, undo = (self.work / n for n in ("plan.json", "receipt.json", "undo.json"))
         planned = self.run_script(script, "plan", "--folder", files, "--output", plan)
+        self.assertEqual(planned["status"], "planned")
         self.assertEqual(len(planned["moves"]), 2)
         self.assertTrue((files / "보고서.txt").exists())
         result = self.run_script(script, "apply", "--plan", plan, "--receipt", receipt)
+        self.assertEqual(result["status"], "applied")
         self.assertEqual(len(result["moves"]), 2)
         self.assertEqual((files / "문서/보고서.txt").read_text(encoding="utf-8"), "원본")
         self.assertFalse((files / "보고서.txt").exists())
@@ -121,6 +135,16 @@ class PortableBusinessTests(unittest.TestCase):
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(len(list(folder.glob("*.txt"))), 9)
         self.assertFalse((folder / "문서").exists())
+
+    def test_self_time_surfaces_inner_loop_hidden_by_cumulative_callers(self):
+        script = self.copy_skill("fast-anything") / "scripts/profile_python.py"
+        target = self.work / "example.py"
+        target.write_text("def inner():\n n=0\n for i in range(500000): n+=i\n return n\n"
+                          + "\n".join(f"def call{i}(): return " + (f"call{i-1}()" if i else "inner()")
+                                      for i in range(10)) + "\ncall9()", encoding="utf-8")
+        result = self.run_script(script, "--diagnostics", target)
+        self.assertEqual(result["top_self"]["name"], "inner")
+        self.assertEqual(len(result["project_functions"]), 5)
 
     def test_profile_diagnostic_does_not_print_target_data(self):
         script = self.copy_skill("fast-anything") / "scripts/profile_python.py"

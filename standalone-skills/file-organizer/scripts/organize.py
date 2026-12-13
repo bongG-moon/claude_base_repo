@@ -166,7 +166,8 @@ def execute(data: dict, output: Path, *, undo=False) -> dict:
             recorded = {row.get("name") for row in result["moves"] + result["failures"]}
             result["notAttemptedCount"] = result["plannedCount"] - len(recorded)
             log.seek(0)
-            json.dump(result, log, ensure_ascii=False, indent=2)
+            # One write per checkpoint. Still persist every move before proceeding.
+            log.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
             log.truncate()
             log.flush()
             os.fsync(log.fileno())
@@ -183,6 +184,8 @@ def execute(data: dict, output: Path, *, undo=False) -> dict:
             flush()
             return result
         result["phase"] = "execution"
+        if not moves:
+            flush()
         for row in moves:
             source, target = folder / row["name"], folder / row["category"] / row["name"]
             if undo:
@@ -195,7 +198,6 @@ def execute(data: dict, output: Path, *, undo=False) -> dict:
                 result["failures"].append({"name": row["name"], "reason": str(exc)})
                 flush()
                 break
-        flush()
     return result
 
 
@@ -229,6 +231,12 @@ def main(argv=None) -> int:
             result = execute(load(args.receipt), args.output, undo=True)
             result["recordPath"] = str(args.output)
         response = dict(result)
+        if args.command == "plan":
+            response["status"] = "blocked" if result["blocked"] else ("planned" if result["moves"] else "no_moves")
+        elif result["failures"]:
+            response["status"] = "partial" if result["moves"] else "failed"
+        else:
+            response["status"] = "undone" if args.command == "undo" else "applied"
         if not args.full:
             for key in ("moves", "skipped", "blocked", "failures"):
                 if key in result:

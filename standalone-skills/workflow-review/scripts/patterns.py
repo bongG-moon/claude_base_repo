@@ -51,6 +51,23 @@ def body_hash(text):
     return digest(text.replace("\r\n", "\n").rstrip("\n"))
 
 
+# Claude's Windows Bash tool often prefixes an otherwise direct call with cd.
+# Only unwrap a single static directory change; do not interpret shell programs.
+_WRAPPER = re.compile(r"""^\s*(?:cd|Set-Location)(?:\s+-LiteralPath)?\s+(?:"[^"\x60$\r\n]+"|'[^'\r\n]+'|[^\s\x60$;|&]+)\s*&&\s*""", re.I)
+
+
+def direct_command(value):
+    if not isinstance(value, str):
+        return ""
+    match = _WRAPPER.match(value)
+    if match:
+        command = value[match.end():]
+        if not re.search(r"&&|[;\r\n|\x60]|\$\(", command):
+            return command
+        return ""
+    return value
+
+
 def python_script(command):
     """Only attribute the script argument, never a path in other arguments or echoed text."""
     if not isinstance(command, str) or ".py" not in command.lower():
@@ -219,16 +236,17 @@ def record_call(task, block, cwd, timestamp=None):
         detail = skill_key(slug)
         skill_event(task, block["id"], slug, "invoke")
     elif name in {"Bash", "PowerShell"}:
-        parsed = python_script(args.get("command"))
+        command = direct_command(args.get("command"))
+        parsed = python_script(command)
         if invokes_review(None, parsed):
             task.audit = True
             return
         script, _ = parsed
         if "/scripts/" in script and script.endswith(".py"):
             skill_event(task, block["id"], skill_path(script), "runner")
-        detail = shell_stage(args.get("command"))
+        detail = shell_stage(command)
         if detail[0] == "query":
-            backend = query_backend(args["command"])
+            backend = query_backend(command)
             if backend:
                 task.tool_skills.add(backend)
         task.reads.clear()  # A shell command may have changed any file.
@@ -289,11 +307,11 @@ def record_result(task, block, timestamp=None):
     source = "file" if name == "Read" else "mcp" if name.startswith("mcp__") else "shell"
     receipt = small_receipt(text) if name in {"Bash", "PowerShell", "Skill"} or name.startswith("mcp__") else {}
     status = receipt.get("status")
-    waiting = status in ("approval_required", "large_query_approval_required", "input_required", "needs_input")
+    waiting = status in ("approval_required", "large_query_approval_required", "input_required", "needs_input", "query_selection_required")
     failed = block.get("is_error") or receipt.get("isError") is True or status in ("failed", "error") or receipt.get("ok") is False
     if call_id in task.skill_events:
         linked, kind, _, _, _ = task.skill_events[call_id]
-        outcome = "waiting" if waiting else "failed" if failed else "partial" if status == "partial" or receipt.get("complete") is False else "observed"
+        outcome = "waiting" if waiting else "failed" if failed else "partial" if status in ("partial", "review_required") or receipt.get("complete") is False else "observed"
         task.skill_events[call_id] = (linked, kind, len(text), outcome,
                                       None if waiting else observed_ms(start, timestamp))
     if waiting:
@@ -346,7 +364,7 @@ def record_result(task, block, timestamp=None):
             task.proof = "조회 완료 응답"
     elif name in {"Bash", "PowerShell"} and detail:
         action, anchor = detail
-        if receipt.get("ok") is False or receipt.get("complete") is False or status == "partial":
+        if receipt.get("ok") is False or receipt.get("complete") is False or status in ("partial", "review_required"):
             task.uncertain = True
             return
         stage(task, action)
@@ -374,6 +392,9 @@ def finish(task, review):
         return
     owner = task.key or task.reference
     review["tasks"].add(owner)
+    count = len(task.seen_calls)
+    if count > review.get("busiestTask", {}).get("toolCalls", 0):
+        review["busiestTask"] = {"toolCalls": count, "evidence": [task.reference]}
     for key, event in task.skill_events.items():
         review["skill_events"][owner, digest(key)] = (*event[:4], task.reference, event[4])
     for key, (kind, size, source) in task.observations.items():
@@ -434,10 +455,13 @@ def analyze(rows, label):
             seen_prompts.add(key)
             finish(task, review)
             task = Task(f"{label}/T{len(review['tasks']) + 1}", key)
-            task.audit = bool(re.match(r"\s*(?:/workflow-review\b|<command-name>/workflow-review</command-name>)", prompt))
-            command = re.match(rf"\s*<command-name>/({SKILL_SLUG})</command-name>", prompt)
-            if command and command[1] in SKILLS:
-                skill_event(task, "slash", command[1], "invoke", 0)
+            command = re.match(rf"\s*(?:<command-message>[^<]{{1,128}}</command-message>\s*)?"
+                               rf"<command-name>/({SKILL_SLUG})</command-name>", prompt)
+            plain = re.match(rf"\s*/({SKILL_SLUG})(?=\s|$)", prompt)
+            name = (command or plain)[1] if command or plain else ""
+            task.audit = name == "workflow-review"
+            if name in SKILLS:
+                skill_event(task, "slash", name, "invoke", 0)
         elif row.get("type") == "assistant":
             identifier = msg.get("id")
             if isinstance(identifier, str) and identifier:
@@ -585,6 +609,9 @@ def summarize(reviews, installed=()):
     load = skill_load(reviews, named_skills)
     result = {"findings": findings[:3], "usage": tokens, "tasksReviewed": len(set().union(*(r["tasks"] for r in reviews))),
               "skillLoad": load}
+    peak = max((r.get("busiestTask", {}) for r in reviews), key=lambda t: t.get("toolCalls", 0), default={})
+    if peak:
+        result["busiestTask"] = peak
     candidate = trial(load)
     for item in load["skills"]:
         item.pop("_evidence", None)

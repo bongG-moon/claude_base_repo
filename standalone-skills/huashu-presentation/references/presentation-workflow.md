@@ -21,7 +21,7 @@ Huashu 원본의 참고 맥락 관찰과 대표 장 우선 제작 방식을 발�
 기본은 각 장의 스타일을 독립적으로 유지하는 장별 HTML이다.
 
 ```text
-발표자료/
+huashu-presentation/outputs/
   index.html
   slides/01.html
   slides/02.html
@@ -35,10 +35,10 @@ Huashu 원본의 참고 맥락 관찰과 대표 장 우선 제작 방식을 발�
 `scripts/build_index.py`는 [원본 deck_index.html](../upstream/assets/deck_index.html)을 바탕으로 장별 HTML의 정적 사본을 담은 새 `index.html`을 만든다. 발표, 전체 보기와 인쇄에서 장 내부의 스크립트, 외부 서버 자원과 폼 전송을 제한한다. 발표 버튼은 그대로 동작한다. 장 원본을 고치면 새 출력 이름으로 다시 묶는다. 동적 차트는 정적 SVG나 로컬 이미지로 준비한다. 자동 이동과 사전 연결 태그를 제거하고 공유 ZIP에는 필요한 CSS, 이미지와 글꼴만 추가한다. 원본 파일은 수정하지 않는다.
 
 ```powershell
-python -X utf8 -B "<SKILL>/scripts/build_index.py" --slide "발표자료/slides/01.html" --slide "발표자료/slides/02.html" --output "발표자료/index.html"
+python -X utf8 -B "<SKILL>/scripts/build_index.py" --slide "huashu-presentation/outputs/slides/01.html" --slide "huashu-presentation/outputs/slides/02.html" --output "huashu-presentation/outputs/index.html"
 ```
 
-공유할 때는 위 명령에 `--bundle "발표자료.zip"`을 붙이고 사용하는 이미지·CSS·글꼴 파일마다 `--asset "발표자료/slides/assets/승인된이미지.png"`처럼 지정한다. ZIP에는 지정한 자료만 들어간다. 받는 사람은 전체를 풀고 index.html을 열며, 전 장 인쇄는 화면의 ‘전 장 인쇄’ 또는 P를 누른다.
+공유할 때는 위 명령에 `--bundle "huashu-presentation/outputs/발표자료.zip"`을 붙이고 사용하는 이미지·CSS·글꼴 파일마다 `--asset "huashu-presentation/outputs/slides/assets/승인된이미지.png"`처럼 지정한다. ZIP에는 지정한 자료만 들어간다. 받는 사람은 전체를 풀고 index.html을 열며, 전 장 인쇄는 화면의 ‘전 장 인쇄’ 또는 P를 누른다.
 
 장 크기가 기본 1920×1080과 다르면 `--width 1280 --height 720`처럼 함께 지정한다. 그리드 전체 보기는 별도 썸네일 도구 없이 동작한다. 파일명 대신 표시할 제목은 `--title`로 정한다. 모음 화면은 iframe 안에 실제 장을 표시하므로 PPTX 입력으로 직접 넘기지 않는다. 내보낼 장별 HTML을 같은 순서대로 지정한다.
 

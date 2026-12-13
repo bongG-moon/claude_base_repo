@@ -60,7 +60,9 @@ def parser(engine):
             else:
                 operation.add_argument('--table', required=True)
     queries = commands.add_parser('queries').add_subparsers(dest='action',required=True)
-    queries.add_parser('list')
+    query_list = queries.add_parser('list')
+    query_list.add_argument('--search', help='저장 쿼리 이름이나 연결 이름의 일부')
+    query_list.add_argument('--offset', type=int, default=0, help='앞에서 확인한 개수')
     review = queries.add_parser('review', help='등록 전 바꿀 수 있는 고정 조건 후보 확인 (DB 접속 없음)')
     review.add_argument('--spec', required=True, type=Path)
     register = queries.add_parser('register')
@@ -87,7 +89,9 @@ def parser(engine):
     run.add_argument('--allow-large',action='store_true')
     run.add_argument('--output-dir', type=Path, help='CSV 폴더. 생략하면 현재 업무 폴더/<스킬 이름>/outputs')
     direct = commands.add_parser('execute', help='명확히 요청한 일반 조회를 한 번에 준비하고 실행')
-    direct.add_argument('--id', required=True, type=int)
+    selector = direct.add_mutually_exclusive_group(required=True)
+    selector.add_argument('--id', type=int)
+    selector.add_argument('--name', help='해당 스킬에서 정확히 한 건만 일치하는 저장 쿼리 이름')
     direct.add_argument('--params', help='목록 등 복잡한 조건의 JSON 파일 경로')
     direct.add_argument('--param', action='append', help='조건 이름=값. 예: --param fac_id=CJPKG')
     direct.add_argument('--confirm', action='store_true', help='기존 호환 인자. 일반 execute에는 추가 승인 불필요')
@@ -120,6 +124,26 @@ def parser(engine):
     if engine == 'demo':
         commands.add_parser('demo-init')
     return p
+
+
+def _query_page(items, *, search=None, offset=0):
+    if offset < 0:
+        raise ValueError('목록 시작 위치는 0 이상이어야 합니다.')
+    if search is not None:
+        from .store import label
+        keyword = label(search).casefold()
+        items = [item for item in items if keyword in item['name'].casefold()
+                 or keyword in item['sourceName'].casefold()]
+    page = []
+    size = 0
+    for item in items[offset:offset+20]:
+        size += len(json.dumps(item, ensure_ascii=False)) + 2
+        if size > 7200:
+            break
+        page.append(item)
+    end = offset + len(page)
+    return {'ok': True, 'queries': page, 'queryCount': len(items), 'returnedCount': len(page),
+            'nextOffset': end if end < len(items) else None, 'executed': False, 'dataRowsReturned': 0}
 
 
 def execute(engine, args):
@@ -163,7 +187,7 @@ def execute(engine, args):
         return show(store,engine,args.profile)
     if args.command == 'queries':
         if args.action == 'list':
-            return {'ok':True,'queries':store.queries(engine)}
+            return _query_page(store.queries(engine), search=args.search, offset=args.offset)
         if args.action == 'show':
             query = store.query(args.id,engine)
             from .registration import validation_info
@@ -181,7 +205,20 @@ def execute(engine, args):
         options = {k:getattr(args,k) for k in core.DEFAULTS if getattr(args,k) is not None}
         if args.command == 'plan':
             return core.plan(store,engine,args.id,read_cli_params(args.params, args.param),options)
-        result = core.execute(store, engine, args.id, read_cli_params(args.params, args.param), options, confirmed=True)
+        query_id = args.id
+        if args.name is not None:
+            from .store import label
+            name = label(args.name)
+            items = store.queries(engine)
+            matches = [item for item in items if item['name'] == name]
+            if len(matches) != 1:
+                page = _query_page(matches) if matches else _query_page(items, search=name)
+                return dict(page, ok=False, status='query_selection_required', queryExecuted=False,
+                            message=('이름이 같은 쿼리가 여러 개입니다. 연결 이름과 번호를 확인해 --id로 실행하세요.'
+                                     if matches else '정확히 일치하는 쿼리가 없습니다. 후보가 맞는지 확인한 뒤 --id로 실행하세요.'))
+            query_id = matches[0]['id']
+        result = core.execute(store, engine, query_id, read_cli_params(args.params, args.param), options,
+                              confirmed=True, _expected_name=args.name.strip() if args.name is not None else None)
         if result.get('dataAvailable'):
             result = core.deliver_csv(store, result, output_directory(engine, args.output_dir))
         return result
@@ -191,7 +228,7 @@ def execute(engine, args):
             result = core.deliver_csv(store, result, output_directory(engine, args.output_dir))
         return result
     if args.command == 'result':
-        return dict(core.result_info(store,args.id), retrievalMode='saved_result', isFreshQuery=False,
+        return dict(core.result_info(store,args.id,engine=engine), retrievalMode='saved_result', isFreshQuery=False,
                     reusePermission='not_granted')
     if args.command == 'preview':
         from .preview import preview_result
@@ -202,7 +239,7 @@ def execute(engine, args):
             return resume_workflow(store, engine, args.resume, confirmed=args.confirm)
         return run_workflow(store, engine, read_json(args.spec), confirmed=args.confirm)
     if args.command == 'export-csv':
-        return core.export_csv(store,args.id,args.output)
+        return core.export_csv(store,args.id,args.output,engine=engine)
     if args.command == 'demo-init':
         return core.demo_init(store)
     raise ValueError('지원하지 않는 동작입니다.')

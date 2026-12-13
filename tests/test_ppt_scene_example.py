@@ -18,15 +18,18 @@ class PptSceneExampleTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 text = path.read_text(encoding='utf-8')
-                flow = text.split('## 기본 흐름', 1)[1].split('## 필요한 경로만 읽기', 1)[0]
-                warning = flow.index('경고가 있으면 관련 장만 확인합니다')
-                self.assertLess(warning, flow.index('실제 승인 후'))
-                self.assertLess(flow.index('실제 승인 후'), flow.index('`confirmed:true`'))
-                self.assertIn('같은 내용의 유효한 승인은 다시 묻지 않습니다', flow)
-                self.assertIn('화면을 못 봤으면 구조 검사와 구분합니다', text)
-                # Detailed preflight guidance is loaded only when needed; the
-                # concise entrypoint still links to the warning interpretation.
-                self.assertIn(f']({quality_reference})', text)
+                # The current entry builds editable HTML. Approval is only a
+                # contract of the legacy job workflow, reached via the export guide.
+                self.assertIn('slides.py" build', text)
+                self.assertIn('구조 검사와 구분합니다', text)
+                self.assertIn('](references/export-and-legacy.md)', text)
+                export = (path.parent/'references/export-and-legacy.md').read_text(encoding='utf-8')
+                self.assertIn('](schema.md)', export)
+                legacy = (path.parent/'references/schema.md').read_text(encoding='utf-8')
+                self.assertLess(legacy.index('scenePreflight'), legacy.index('실제 승인 뒤'))
+                self.assertLess(legacy.index('실제 승인 뒤'), legacy.index('`confirmed:true`'))
+                self.assertIn('동일 내용의 승인 기록은 재사용', legacy)
+                self.assertNotIn('`confirmed:true`', text)
                 quality = (path.parent / quality_reference).read_text(encoding='utf-8')
                 self.assertIn('scenePreflight', quality)
                 self.assertIn('possible_diamond_text_clipping', quality)

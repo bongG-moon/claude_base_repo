@@ -15,3 +15,8 @@ Impeccable은 [Apache-2.0](https://github.com/pbakaus/impeccable/blob/main/LICEN
 santowilem은 README에서 MIT를 표기하지만 같은 확인 과정에서 LICENSE 파일은 읽지 못했습니다.
 braxtonROSE4의 LICENSE 파일도 확인하지 못했습니다. 이 두 저장소의 코드와 본문을 재배포하지 않습니다.
 추후 원문이나 코드를 실제로 포함하려면 해당 시점의 라이선스와 고지 조건을 따로 확인해야 합니다.
+
+## 2026-12-12 대조
+
+[Website Rebuild v0.3.26](https://github.com/boyang-hu/website-rebuild-skill/tree/59f42969d57d44979a6a715400cf1df99a17de49)의 같은 폴더 자원 확인과 [Vercel Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines/blob/434b7f91364665f2f733b310ec54809bf8f37937/command.md)의 고정 헤더와 포커스 가림 점검을 적용했습니다. 저장소 코드나 전체 점검표는 포함하지 않습니다.
+[clone-any-website](https://github.com/braxtonROSE4/clone-any-website/tree/327bcc5895d9e3175c84f9a6da34aaa3ec77cc30)와 [clone-ui](https://github.com/santowilem/skills/tree/2caf2e1dd0e58d974d8a72d803d7273f9f774ac5)는 관찰 범위와 외부 지시 분리 원칙만 유지합니다.

@@ -38,6 +38,34 @@ def report(*conversations, installed=()):
 
 
 class WorkflowPatternTests(unittest.TestCase):
+    def test_real_cli_project_wrapper_and_slash_expansion(self):
+        c = Conversation("cli")
+        c.rows[0]["message"]["content"] = "<command-message>oracle-query</command-message>\n<command-name>/oracle-query</command-name>"
+        run = 'python -X utf8 -B "C:/private project/.claude/skills/oracle-query/source/skills/oracle-query/scripts/query.py" execute --id 1'
+        c.tool("Bash", {"command": 'cd "C:/private project" && ' + run}, '{"status":"query_selection_required","ok":false}', True)
+        c.tool("Bash", {"command": "cd x && echo " + run}, "ok")
+        c.tool("Bash", {"command": "cd x && " + run + " && echo ok"}, "ok")
+        row, = report(c)["skillLoad"]["skills"]
+        self.assertEqual((1, 1, 1, 0), (row["invocations"], row["runnerCalls"], row["waiting"], row["failures"]))
+        self.assertNotIn("private project", str(report(c)))
+
+    def test_peak_ignores_review_turn_and_duplicate_records(self):
+        c = Conversation("peak")
+        c.rows[0]["message"]["content"] = "/html-report private"
+        c.read("private")
+        c.rows.extend(c.rows[-2:])
+        c.request()
+        for _ in range(3):
+            c.read("sample")
+        c.request()
+        for _ in range(4):
+            c.read("private")
+        c.tool("Skill", {"skill": "workflow-review"}, "ok")
+        data = report(c, c)
+        self.assertEqual({"toolCalls": 3, "evidence": ["S1/T2"]}, data["busiestTask"])
+        self.assertEqual(1, data["skillLoad"]["skills"][0]["invocations"])
+        self.assertNotIn("private", str(data))
+
     def test_skill_time_is_max_recorded_roundtrip_not_parallel_sum(self):
         c = Conversation("timing")
         for second, text in [(2, "ok"), (3, "ok"), (59, '{"status":"approval_required"}')]:

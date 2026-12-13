@@ -19,10 +19,10 @@ python -X utf8 -B "<SKILL>/scripts/export_pptx.py" --check --browser "기존 브
 기본 변환은 장 안의 스크립트를 끈다. canvas는 정적 SVG나 이미지로 바꾼다. 직접 작성하고 코드를 검토한 로컬 원본에서만 동적 그림이 꼭 필요할 때 `--trusted-scripts`를 지정할 수 있다. 출처가 불분명한 파일이나 참고 HTML에는 사용하지 않고 오류 복구를 위해 자동으로 켜지 않는다. 이 옵션도 원격 통신 차단을 유지하며 발표 모음 화면에는 적용되지 않는다.
 
 ```powershell
-python -X utf8 -B "<SKILL>/scripts/export_pptx.py" --source "발표자료/slides/01.html" --source "발표자료/slides/02.html" --output "발표자료/발표본.pptx" --font "Malgun Gothic" --browser "기존 브라우저 실행 파일"
+python -X utf8 -B "<SKILL>/scripts/export_pptx.py" --source "huashu-presentation/outputs/slides/01.html" --source "huashu-presentation/outputs/slides/02.html" --output "huashu-presentation/outputs/발표본.pptx" --font "Malgun Gothic" --browser "기존 브라우저 실행 파일"
 ```
 
-단일 HTML이면 `--source "발표자료/저작원본.html"` 한 번만 지정한다. 기본 선택자는 `.slide`다. 다른 루트 클래스이면 `--selector`로 실제 슬라이드만 지정한다. 모든 장의 폭과 높이는 같아야 한다. `<iframe>` 모음 페이지나 숨겨진 장은 성공한 출력으로 처리하지 않는다.
+단일 HTML이면 `--source "huashu-presentation/outputs/저작원본.html"` 한 번만 지정한다. 기본 선택자는 `.slide`다. 다른 루트 클래스이면 `--selector`로 실제 슬라이드만 지정한다. 모든 장의 폭과 높이는 같아야 한다. `<iframe>` 모음 페이지나 숨겨진 장은 성공한 출력으로 처리하지 않는다.
 
 출력 PPTX와 출력 옆 `<파일명>_assets` 폴더가 이미 있으면 덮어쓰지 않는다. HTML과 기존 PPTX는 보존한다. 결과 JSON에는 실제 산출물, 장 수, 입력 해시, 원본 텍스트 대조 결과와 한계가 들어간다. SVG/둥근 이미지 중간 파일은 해당 assets 폴더에 남는다.
 

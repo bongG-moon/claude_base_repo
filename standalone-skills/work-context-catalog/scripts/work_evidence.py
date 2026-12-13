@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter
+import csv
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -241,6 +243,134 @@ def _safe_location(path, no_links):
     except (OSError, ValueError):
         return False
     return False
+
+
+def _case_bytes(folder, name, budget):
+    """Read only fixed local inputs. Reject links, replacements and oversized files."""
+    path = folder / name
+    try:
+        for parent in path.parents:
+            info = parent.lstat()
+            if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+                raise ValueError(f'{name}의 상위 폴더에 연결 경로가 있습니다.')
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or getattr(info, 'st_file_attributes', 0) & 0x400):
+            raise ValueError(f'{name}은 연결되지 않은 일반 파일이어야 합니다.')
+        if info.st_size > budget:
+            raise ValueError(f'{name}이 {budget:,}바이트 한도를 초과했습니다.')
+        with path.open('rb') as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                raise ValueError(f'{name}이 확인 중 교체됐습니다.')
+            data = stream.read(budget + 1)
+            if len(data) != info.st_size or info.st_mtime_ns != os.fstat(stream.fileno()).st_mtime_ns:
+                raise ValueError(f'{name}이 읽는 중 변경됐습니다.')
+        return data
+    except OSError:
+        raise ValueError(f'{name}이 없거나 읽을 수 없습니다.') from None
+
+
+def _case_text(folder, name, budget):
+    try:
+        return _case_bytes(folder, name, budget).decode('utf-8-sig')
+    except UnicodeError:
+        raise ValueError(f'{name}을 UTF-8로 저장하세요.') from None
+
+
+def _case_rows(folder, name, header, limit):
+    text = _case_text(folder, name, 8 * 1024 * 1024)
+    reader = csv.reader(io.StringIO(text, newline=''), strict=True)
+    try:
+        if next(reader, None) != header:
+            raise ValueError(f'{name} 열은 {",".join(header)} 순서여야 합니다.')
+        for i, row in enumerate(reader, 1):
+            if i > limit:
+                raise ValueError(f'{name}이 {limit:,}행 한도를 초과했습니다.')
+            if len(row) != len(header) or not re.fullmatch(r'[\w.-]{1,80}', row[0]):
+                raise ValueError(f'{name} {reader.line_num}행의 열 수나 id를 확인하세요.')
+            yield reader.line_num, row
+    except csv.Error:
+        raise ValueError(f'{name} {reader.line_num}행의 CSV 형식을 확인하세요.') from None
+
+
+def inspect_case(folder: Path) -> dict:
+    """Check per-ID trace transitions. Never execute the conditions or infer their truth."""
+    from work_route_spec import parse_spec, fingerprint
+
+    folder = Path(folder).absolute()
+    if '..' in folder.parts or str(folder).startswith(('\\\\', '//')) or not folder.name:
+        raise ValueError('연결 경로나 상위 경로 없이 업무 폴더를 선택하세요.')
+    spec = _case_text(folder, '업무서.md', 128 * 1024)
+    flow = parse_spec(spec)
+    titles = re.findall(r'^# ([^\r\n]+)', spec, re.M)
+    if len(titles) != 1 or not 1 <= len(titles[0].strip()) <= 120:
+        raise ValueError('업무서.md에 #으로 시작하는 업무 제목을 한 줄로 적으세요.')
+
+    # A step with no decision falls through. Resolve the next gate once per step.
+    gates, targets = {}, {'END': 'END', 'HOLD': 'HOLD'}
+    routes = {}
+    for decision in flow['decisions']:
+        key, parent = decision['id'], decision['predecessor']
+        if parent.startswith('S'):
+            gates[parent] = key
+        targets[key] = key
+        for path in decision['paths']:
+            routes[key, path['label']] = path
+    following = 'END'
+    for step in reversed(flow['steps']):
+        following = targets[step['id']] = gates.get(step['id'], following)
+
+    counts, hits, outcomes, progress = Counter(), Counter(), {}, {}
+    fields = ['id', 'group', 'status', 'rounds', 'value']
+    for line, (item, group, status, rounds, value) in _case_rows(folder, 'result.csv', fields, 50000):
+        if item in outcomes:
+            raise ValueError(f'result.csv {line}행의 id가 중복됐습니다.')
+        if (not re.fullmatch(r'[\w .()/-]{1,80}', group) or not group.strip()
+                or not re.fullmatch(r'[\w가-힣][\w ()-]{0,31}', status) or status != status.strip()
+                or _SENSITIVE.search(status) or not re.fullmatch('[0-9]{1,6}', rounds)
+                or (value and not re.fullmatch(r'-?[0-9]{1,24}(?:\.[0-9]{1,16})?', value))):
+            raise ValueError(f'result.csv {line}행의 그룹, 상태, 회차 또는 수치가 올바르지 않습니다.')
+        counts[status] += 1
+        if len(counts) > 32:
+            raise ValueError('result.csv의 상태 종류가 32개를 초과했습니다.')
+        outcomes[item] = (line, int(rounds))
+    if not outcomes:
+        raise ValueError('result.csv에 비교할 결과가 없습니다.')
+
+    trace_fields = ['id', 'decision', 'round', 'answer']
+    for line, (item, key, turn, answer) in _case_rows(folder, 'trace.csv', trace_fields, 200000):
+        if item not in outcomes:
+            raise ValueError(f'trace.csv {line}행에 결과에 없는 id가 있습니다.')
+        expected, current = progress.get(item, (targets['S1'], 0))
+        if expected in ('END', 'HOLD'):
+            raise ValueError(f'trace.csv {line}행에 종료 후 추가 판단이 있습니다.')
+        if key != expected or (key, answer) not in routes:
+            raise ValueError(f'trace.csv {line}행에서 {expected} 판단과 참 또는 거짓 응답을 확인하세요.')
+        if not re.fullmatch('[0-9]{1,6}', turn) or int(turn) != current:
+            raise ValueError(f'trace.csv {line}행의 예상 회차는 {current}입니다.')
+        hits[key, answer] += 1
+        route = routes[key, answer]
+        progress[item] = (targets[route['target']], current + int(route['kind'] in ('repeat', 'retry')))
+
+    retries = 0
+    for item, (line, rounds) in outcomes.items():
+        if item not in progress or progress[item][0] not in ('END', 'HOLD'):
+            raise ValueError(f'result.csv {line}행의 판단 기록이 없거나 종료되지 않았습니다.')
+        if progress[item][1] != rounds:
+            raise ValueError(f'result.csv {line}행의 재처리 횟수가 판단 기록과 다릅니다.')
+        retries += rounds
+
+    for decision in flow['decisions']:
+        for path in decision['paths']:
+            count = hits[decision['id'], path['label']]
+            path['label'] += f' ({count:,}회)'
+    rows, evaluations = len(outcomes), sum(hits.values())
+    summary = f'결과 {rows:,}건, 판단 {evaluations:,}회, 재처리 {retries:,}회'
+    statuses = ', '.join(f'{k} {n:,}건' for k, n in counts.most_common())
+    flow['knowledge'].append(dict(label='실제 응답', basis='판정 기록', decision='',
+                                  refs=['result.csv', 'trace.csv'], text=f'{summary}. {statuses}.'))
+    return dict(id=folder.name, title=titles[0].strip(), summary=summary, flow=flow, fingerprint=fingerprint(spec),
+                rows=rows, decisions=evaluations, retries=retries, counts=dict(counts))
 
 
 class EvidenceStore:

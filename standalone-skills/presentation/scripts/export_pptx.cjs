@@ -55,6 +55,7 @@ function argumentsFor(argv) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') { options.help = true; continue; }
     if (arg === '--audit-only') { options.auditOnly = true; continue; }
+    if (arg === '--brief') { options.brief = true; continue; }
     if (['--input', '--output', '--browser', '--node-modules', '--timeout', '--screenshots', '--slides'].includes(arg)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) fail('invalid_arguments', `${arg} 값이 필요합니다.`);
       options[arg.slice(2)] = argv[++i];
@@ -256,9 +257,11 @@ async function run(options) {
             break;
           }
         }
+        const narrowCells = [];
         for (const element of slide.querySelectorAll('*')) {
           if (!(element instanceof HTMLElement) || element.closest('svg,aside.notes,.speaker-notes') || (element.closest('[data-notes]') && element.closest('[data-notes]') !== slide)) continue;
-          const text = normalize(element.textContent || ''); if (!text || text.length > 160) continue;
+          const text = normalize(element.textContent || '');
+          if (!text || (text.length > 160 && (!auditOnly || !element.matches('p,li,td,th,h1,h2,h3,[data-edit]')))) continue;
           const style = getComputedStyle(element), box = element.getBoundingClientRect();
           if (style.display === 'none' || style.visibility === 'hidden' || !box.width || !box.height) continue;
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), rects = [];
@@ -268,6 +271,19 @@ async function run(options) {
             for (const rect of range.getClientRects()) if (rect.width > .1 && rect.height > .1) rects.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
           }
           if (!rects.length) continue;
+          // A narrow Korean table column can wrap into single glyphs without overflowing.
+          // Measure native wrapping only, excluding deliberate breaks and vertical labels.
+          if (auditOnly && narrowCells.length < 5 && style.display === 'table-cell' &&
+              style.writingMode === 'horizontal-tb' && element.colSpan === 1 &&
+              !element.querySelector('br,table') && /[가-힣]{3}/.test(text) &&
+              !/^(pre|break-spaces)/.test(style.whiteSpace) &&
+              rects.some(r => r.y > rects[0].y + rects[0].height * .7)) {
+            const inner = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            if (inner > 0 && inner < parseFloat(style.fontSize) * 2.85) {
+              narrowCells.push({row:element.parentElement.rowIndex + 1, column:element.cellIndex + 1,
+                                text:text.slice(0,32), contentWidth:Math.round(inner)});
+            }
+          }
           if ((element.hasAttribute('data-edit') || /^(H[1-6]|P|TD|TH|LI)$/.test(element.tagName)) && !element.querySelector('[data-edit]')) {
             for (const r of rects) htmlTexts.push({text, left:r.x+bounds.left, top:r.y+bounds.top, right:r.x+r.width+bounds.left, bottom:r.y+r.height+bounds.top});
           }
@@ -330,27 +346,37 @@ async function run(options) {
         for (const svg of auditOnly ? slide.querySelectorAll('svg') : []) {
           const texts = Array.from(svg.querySelectorAll('text')).filter(t => (t.textContent || '').trim()).map(t => ({node:t,text:normalize(t.textContent),box:t.getBoundingClientRect()}));
           for (const t of htmlTexts) texts.push({node:null,text:t.text,box:t});
-          const lines = Array.from(svg.querySelectorAll('path,line,polyline')).slice(0, 500);
-          for (const textNode of texts.slice(0, 300)) {
-            const tb = textNode.box;
-            if (tb.right <= tb.left || tb.bottom <= tb.top) continue;
-            for (const line of lines) {
-              const style = getComputedStyle(line);
-              if (style.stroke === 'none' || style.strokeWidth === '0px' || !line.getTotalLength) continue;
-              try {
-                const length = line.getTotalLength(), matrix = line.getScreenCTM();
-                if (!matrix || !Number.isFinite(length) || length <= 0) continue;
-                const count = Math.max(2, Math.min(100, Math.ceil(length / 3)));
-                let hit = false;
-                for (let n = 0; n <= count; n++) {
-                  const p = line.getPointAtLength(length * n / count), point = new DOMPoint(p.x,p.y).matrixTransform(matrix);
-                  if (point.x > tb.left + 1 && point.x < tb.right - 1 && point.y > tb.top + 1 && point.y < tb.bottom - 1) { hit = true; break; }
+          const labels = texts.slice(0, 300);
+          if (!labels.length) continue;
+          // Resolve each SVG geometry once. Most paths are nowhere near any label.
+          for (const line of Array.from(svg.querySelectorAll('path,line,polyline')).slice(0, 500)) {
+            const rect = line.getBoundingClientRect();
+            const near = labels.filter(({box:b, hit}) => !hit && b.left + 1 < rect.right &&
+              b.right - 1 > rect.left && b.top + 1 < rect.bottom && b.bottom - 1 > rect.top);
+            if (!near.length || !line.getTotalLength) continue;
+            const style = getComputedStyle(line);
+            if (style.stroke === 'none' || style.strokeWidth === '0px' || style.visibility === 'hidden') continue;
+            try {
+              const length = line.getTotalLength(), matrix = line.getScreenCTM();
+              if (!matrix || !Number.isFinite(length) || length <= 0) continue;
+              const count = Math.max(2, Math.min(100, Math.ceil(length / 3)));
+              for (let n = 0; n <= count && near.length; n++) {
+                const p = line.getPointAtLength(length * n / count), point = new DOMPoint(p.x,p.y).matrixTransform(matrix);
+                for (let j = near.length - 1; j >= 0; j--) {
+                  const b = near[j].box;
+                  if (point.x > b.left + 1 && point.x < b.right - 1 && point.y > b.top + 1 && point.y < b.bottom - 1) {
+                    near[j].hit = line.tagName.toLowerCase();
+                    near.splice(j, 1);
+                  }
                 }
-                if (hit) { svgIntersections.push({text:textNode.text.slice(0,80), tag:line.tagName.toLowerCase()}); break; }
-              } catch (_) { /* unsupported SVG geometry is checked visually */ }
-            }
-            if (svgIntersections.length >= 20) break;
+              }
+            } catch (_) { /* unsupported SVG geometry is checked visually */ }
           }
+          for (const item of labels) {
+            if (svgIntersections.length >= 20) break;
+            if (item.hit) svgIntersections.push({text:item.text.slice(0,80), tag:item.hit});
+          }
+          if (svgIntersections.length >= 20) break;
         }
         const textIntersections = [];
         for (let i=0; auditOnly && i<htmlTexts.length && textIntersections.length<20; i++) for (let j=i+1; j<htmlTexts.length && textIntersections.length<20; j++) {
@@ -368,11 +394,15 @@ async function run(options) {
                   left:parseFloat(cs.paddingLeft)||0,right:parseFloat(cs.paddingRight)||0,
                   top:parseFloat(cs.paddingTop)||0,bottom:parseFloat(cs.paddingBottom)||0};})}))};
         });
-        return { slide: index + 1, candidates, tables, unhandledMultiline, overflow, svgIntersections, textIntersections, columnHint, scrollOverflow: slide.scrollWidth > slide.clientWidth + 2 || slide.scrollHeight > slide.clientHeight + 2 };
+        return { slide: index + 1, candidates, tables, unhandledMultiline, overflow, svgIntersections, textIntersections, columnHint, narrowCells, scrollOverflow: slide.scrollWidth > slide.clientWidth + 2 || slide.scrollHeight > slide.clientHeight + 2 };
       });
     }, {auditOnly: !!options.auditOnly, selected: options.slides});
     result.layoutWarnings = measured.filter(m => m.overflow.length || m.scrollOverflow || m.svgIntersections.length || m.textIntersections.length).map(m => ({ slide: m.slide, code: (m.overflow.length || m.scrollOverflow) ? 'source_layout_overflow' : 'source_layout_collision', scrollOverflow: m.scrollOverflow, examples: m.overflow, svgIntersections: m.svgIntersections, textIntersections: m.textIntersections, action: 'Possible issues; visually inspect. Original content and layout were not changed.' }));
     if (options.auditOnly) {
+      for (const m of measured) if (m.narrowCells.length) result.layoutWarnings.push({
+        slide:m.slide, code:'narrow_table_column', examples:m.narrowCells,
+        action:'한글이 한두 글자씩 줄바꿈됩니다. 해당 열의 폭과 좌우 여백을 확인하세요.'
+      });
       for (const m of measured) if (m.columnHint) result.layoutWarnings.push({
         slide:m.slide, code:'uneven_text_columns', ...m.columnHint,
         action:'두 열의 본문 높이 차이가 큽니다. 의도한 여백이면 유지하고, 내용이 한쪽에 몰렸을 때만 배치를 조정하세요.'
@@ -559,16 +589,39 @@ async function run(options) {
   return result;
 }
 
+function briefResult(result) {
+  const {status, stage, code, message, slideCount, sourcePreserved, auditedSlides} = result;
+  const output = stage === 'complete' ? result.output : undefined;
+  const warnings = result.layoutWarnings || [];
+  const warningSlides = [...new Set(warnings.map(w => w.slide))];
+  const summary = {status, stage, code, message, slideCount, sourcePreserved, auditedSlides, output,
+    screenshotDirectory: result.screenshots?.length ? path.dirname(result.screenshots[0]) : undefined,
+    layoutWarningCount:warnings.length, warningSlides,
+    browserWarningCount:result.browserWarnings?.length, blockedRequestCount:result.blockedRequests?.length,
+    layoutWarnings:warnings.slice(0,6).map(w => ({
+      slide:w.slide, code:w.code, example:w.examples?.[0] || w.svgIntersections?.[0] || w.textIntersections?.[0],
+      action:w.action, reason:w.reason
+    }))};
+  if (output) {
+    summary.limitations = result.limitations;
+    summary.textLinesSkipped = result.textLinePreservation?.skippedCount;
+    summary.tablesSkipped = result.tableGeometry?.skipped?.length;
+  }
+  if (status !== 'ok' && result.detail) summary.detail = JSON.stringify(result.detail).slice(0,500);
+  return summary;
+}
+
 async function main() {
   try {
     const options = argumentsFor(process.argv.slice(2));
     if (options.help) {
-      console.log(JSON.stringify({ usage: 'node export_pptx.cjs --input saved.html [--output 발표본.pptx | --audit-only --screenshots 새폴더] [--browser /path/to/chrome] [--node-modules /existing/node_modules] [--timeout 120000]', requirements: ['Node.js 18+', 'Existing playwright or playwright-core', 'Existing Chrome, Edge or Chromium'], installs: false, sourceScripts: 'removed', assets: 'embedded data URLs only; relative and network resources rejected', overwrite: false }, null, 2));
+      console.log(JSON.stringify({ usage: 'node export_pptx.cjs --input saved.html [--output 발표본.pptx | --audit-only --screenshots 새폴더] [--browser /path/to/chrome] [--node-modules /existing/node_modules] [--brief] [--timeout 120000]', requirements: ['Node.js 18+', 'Existing playwright or playwright-core', 'Existing Chrome, Edge or Chromium'], installs: false, sourceScripts: 'removed', assets: 'embedded data URLs only; relative and network resources rejected', overwrite: false }, null, 2));
       return;
     }
-    const result = await run(options); console.log(JSON.stringify(result, null, 2));
+    const result = await run(options);
+    console.log(options.brief ? JSON.stringify(briefResult(result)) : JSON.stringify(result, null, 2));
     if (result.status !== 'ok') process.exitCode = 1;
   } catch (error) { console.log(JSON.stringify({ status: 'failed', stage: 'preflight', code: error.code || 'preflight_failed', message: error.message, ...(error.detail !== undefined ? { detail: error.detail } : {}) }, null, 2)); process.exitCode = 1; }
 }
 if (require.main === module) main();
-module.exports = { argumentsFor, resolvePlaywright, resolveBrowser, run };
+module.exports = { argumentsFor, resolvePlaywright, resolveBrowser, run, briefResult };

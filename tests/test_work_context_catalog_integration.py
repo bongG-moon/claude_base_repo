@@ -107,9 +107,11 @@ class WorkCatalogIntegrationTests(unittest.TestCase):
             (sessions / (name + '.jsonl')).write_text(json.dumps(row, ensure_ascii=False), encoding='utf-8')
         for extra, expected in [((), 1), (('--no-sessions',), 0)]:
             output = self.fixture_root / ('included' if not extra else 'excluded')
-            with redirect_stdout(io.StringIO()):
-                code = module.main(['--profile-root', str(profile), '--output', str(output), *extra])
+            # As with a CLI launch, keep the script directory available for lazy imports.
+            with patch.object(sys, 'path', [str(path.parent), *sys.path]), redirect_stdout(io.StringIO()):
+                code = module.main(['--profile-root', str(profile), '--include-json', '--output', str(output), *extra])
             self.assertEqual(0, code)
+            self.assertEqual(not extra, (output / '업무동작.json').is_file())
             report = json.loads((output / 'catalog.json').read_text(encoding='utf-8'))
             self.assertEqual(expected, report['summary']['observed_sessions'])
             self.assertEqual(not extra, report['coverage']['sessions_requested'])

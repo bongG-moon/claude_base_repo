@@ -100,7 +100,10 @@ def read_page(response, deadline):
 
 
 def params_from_url(url):
-    p = urllib.parse.urlsplit(url)
+    try:
+        p = urllib.parse.urlsplit(url)
+    except ValueError:
+        raise Stop('invalid_url', '조회 주소의 호스트와 포트 형식을 확인해 주세요.') from None
     if p.scheme not in ('http', 'https') or not p.hostname or p.username or p.password or p.fragment:
         raise Stop('invalid_url', 'HTTP(S) 주소만 사용하고 URL에 인증 정보나 조각 식별자를 넣지 마세요.')
     try:
@@ -111,6 +114,19 @@ def params_from_url(url):
     if any(SENSITIVE.search(k) for k, _ in params):
         raise Stop('sensitive_parameter', '주소에 인증 관련 값을 넣지 마세요.')
     return p._replace(query='').geturl(), params
+
+
+def check_output(output):
+    if '..' in output.parts or str(output).startswith(('\\\\', '//')):
+        raise Stop('output_unavailable', '상위 경로 이동 없이 로컬 결과 폴더를 지정하세요.')
+    for p in (output, *output.parents):
+        if os.path.lexists(p):
+            if p.is_symlink() or getattr(p.lstat(), 'st_file_attributes', 0) & 0x400:
+                raise Stop('output_link', '연결된 폴더에는 결과를 저장하지 않습니다.')
+            if p == output:
+                raise Stop('output_exists', '기존 결과를 덮어쓰지 않습니다. 새 파일을 지정해 주세요.')
+            if not p.is_dir():
+                raise Stop('output_unavailable', '저장 경로의 부모가 폴더가 아닙니다.')
 
 
 def main(argv=None):
@@ -166,14 +182,10 @@ def main(argv=None):
             if origin.scheme != 'https' and origin.hostname not in ('127.0.0.1', '::1'):
                 raise Stop('insecure_transport', '인증 조회는 HTTPS가 필요합니다. 로컬 실습은 127.0.0.1 또는 ::1만 허용합니다.')
         output = args.output.absolute()
-        if output.exists():
-            raise Stop('output_exists', '기존 결과를 덮어쓰지 않습니다. 새 파일을 지정해 주세요.')
-        # Do not create directories until the complete requested request finishes.
-        if not output.parent.is_dir():
-            raise Stop('output_parent_missing', '먼저 새 결과 폴더를 준비해 주세요.')
-        for p in (output, *output.parents):
-            if p.exists() and (p.is_symlink() or getattr(p.lstat(), 'st_file_attributes', 0) & 0x400):
-                raise Stop('output_link', '연결된 폴더에는 결과를 저장하지 않습니다.')
+        try:
+            check_output(output)
+        except OSError:
+            raise Stop('output_unavailable', '저장 경로를 확인할 수 없습니다.') from None
         opener = urllib.request.build_opener(NoRedirect)
         rows, pages, seen, total_bytes = [], 0, set(), 0
         cursor, seen_cursors = None, set()
@@ -257,6 +269,9 @@ def main(argv=None):
         rows, masked_count = redact_records(rows)
         encoded = ''.join(json.dumps(row, ensure_ascii=False, separators=(',', ':'))+'\n' for row in rows).encode('utf-8')
         try:
+            check_output(output)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            check_output(output)
             fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
                 with os.fdopen(fd, 'wb') as stream:

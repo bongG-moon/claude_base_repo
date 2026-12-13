@@ -271,7 +271,7 @@ def review(scope, project, session_id, days, config):
     if not reviews and not reasons and scope == "session":
         return unavailable("current_session_not_verified")
     result = summarize(reviews, installed=installed_names(project, config))
-    entries = result.get("findings", []) + result.get("skillLoad", {}).get("skills", []) + [result.get("experiment", {})]
+    entries = result.get("findings", []) + result.get("skillLoad", {}).get("skills", []) + [result.get("experiment", {}), result.get("busiestTask", {})]
     used = {ref.partition("/")[0] for finding in entries
             for ref in finding.get("evidence", [])}
     result["evidenceSessions"] = {label: info for label, info in sources.items() if label in used}

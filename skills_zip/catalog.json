@@ -35,8 +35,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "asset-factory",
-      "sha256": "a23a8e7ce4493a03fb51498c6cbc822d36ef365871093b8f98beec2e2e40c228",
-      "size": 43057,
+      "sha256": "222138b9eb0f67a884cf3d3ab4fec6d7f5eed3f66ceb7025c84f28b6401969dc",
+      "size": 44263,
       "files": 24
     },
     {
@@ -49,8 +49,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "datalake-query",
-      "sha256": "b042a02bfe6872636022770e2fa5efc273a8427177282f46ae846167718be3d7",
-      "size": 130449,
+      "sha256": "094cc77a96687b586be26c6fed1c46936d1cceb1abf7cfc4f44621b6cb9e8ee2",
+      "size": 131934,
       "files": 33
     },
     {
@@ -63,8 +63,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "ehub-query",
-      "sha256": "de16987789393827b9c8bda218a7c78674c1b2ac075f84c15a9e831f72976a6d",
-      "size": 126156,
+      "sha256": "02ec8d577977049ddd715739c2eae415efc6b19474a18ef10f4c05681820a5bb",
+      "size": 127724,
       "files": 32
     },
     {
@@ -77,8 +77,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "excel-to-pipeline",
-      "sha256": "dfd14bad2d4337052e3fa7576bdc402a363356d4899ff2846d42636c3c98cfbd",
-      "size": 5520971,
+      "sha256": "f8365a84db7b8793ca1713f188de8a97c35d89f73ee7ad36f47c6b95fa3e7f99",
+      "size": 5521890,
       "files": 44
     },
     {
@@ -91,8 +91,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "fast-anything",
-      "sha256": "a8b1314b0c6abbac70320f1ce0e80053df8f2899fd1a3925d015d61b6f5ca157",
-      "size": 30485,
+      "sha256": "76fcd16c1ff6d897d16eef675e2fce01ca8718a0a69ac76a6491a3df26b2e6ba",
+      "size": 30652,
       "files": 15
     },
     {
@@ -105,8 +105,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "file-organizer",
-      "sha256": "7b1fbe90c36b8ee3d355291f8021286c91ff008998c9d932469715bcf402ca28",
-      "size": 28648,
+      "sha256": "ff787291c7eecf855b11797e480e9e514ab67576f88cbe5424519b7dd9f1d3e5",
+      "size": 28964,
       "files": 11
     },
     {
@@ -119,8 +119,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "html-report",
-      "sha256": "cfc3d44550905fd6d4d960a4fba588759ff2a78c1698f4cae1f86bae6241111d",
-      "size": 6614743,
+      "sha256": "a4ab799f56d740c917223e237a10eab425b7aab15ff7c13ce34025de5dd84a33",
+      "size": 6615444,
       "files": 78
     },
     {
@@ -133,8 +133,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "huashu-presentation",
-      "sha256": "a2ea883fdc8d583ffd1dcd15c647e2b15281b0ec920164569c6980cae1bcd353",
-      "size": 114300,
+      "sha256": "d6f97ab4a439145917589e1d36b7e2b900b7c7ad084e2e5cf2f148e75ca6fe1c",
+      "size": 115034,
       "files": 25
     },
     {
@@ -147,9 +147,23 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "karpathy-guidelines",
-      "sha256": "317b59cad88fa94cafc4f4048a6fdde19d28ac9641f5c1bfded61c235f31c986",
-      "size": 31322,
+      "sha256": "a25709be7046a71fbbdf51b0fd9b6fe9d47a7dc207314e7e3dc31321d7c50a14",
+      "size": 31590,
       "files": 14
+    },
+    {
+      "slug": "meeting-actions",
+      "file": "meeting-actions.zip",
+      "name": "회의 결정과 후속 업무 정리",
+      "description": "회의 메모를 결정사항, 제안, 미결사항과 후속 업무로 나눕니다. 이전 회의에서 이어진 조치와 담당자, 기한을 근거와 함께 정리합니다.",
+      "packageId": "meeting-actions",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "meeting-actions",
+      "sha256": "2453a2cb1cac5b053029c4b9b049ffebcd00f7b1296f1d7a8b10640093e6141c",
+      "size": 26182,
+      "files": 12
     },
     {
       "slug": "oracle-query",
@@ -161,8 +175,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "oracle-query",
-      "sha256": "f607d902dae7ad36417839b1736b32e88529be9c32637ebc4665f02bc167ce3c",
-      "size": 126018,
+      "sha256": "eb271a73b123f28fefe57df42a58a4325a98486d0b8e867697ce08eecab88986",
+      "size": 127360,
       "files": 32
     },
     {
@@ -175,9 +189,65 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "presentation",
-      "sha256": "8f2f48173ac9b04d5ea5367688334157da78c88a11725a6e157e8a6ec3bda9db",
-      "size": 3444034,
+      "sha256": "011497e5bdb3e09088a9336cbef2133f582a46aeca9c5356e12366ecb8541bc3",
+      "size": 3446178,
       "files": 77
+    },
+    {
+      "slug": "report-audit",
+      "file": "report-audit.zip",
+      "name": "보고서 숫자 검증",
+      "description": "보고서 수치를 기준 자료와 대조하고 합계와 증감, 단위가 맞는지 확인합니다. 근거가 부족한 항목은 따로 표시합니다.",
+      "packageId": "report-audit",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "report-audit",
+      "sha256": "501c40f5b95f7244431cec5abba15696ce7dc027a72c55a31f8aca7be229c6b9",
+      "size": 32079,
+      "files": 13
+    },
+    {
+      "slug": "report-planner",
+      "file": "report-planner.zip",
+      "name": "의사결정용 보고서 기획",
+      "description": "목적과 청중에 맞춰 보고서의 순서와 장별 핵심 메시지, 필요한 근거와 추천 그래프를 정리합니다. HTML 보고서나 발표자료 제작에 이어 쓸 기획안을 만듭니다.",
+      "packageId": "report-planner",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "report-planner",
+      "sha256": "3f230dd3e205a5e12fd645ab6c2e699e29b41771419dda4094c339d2c1a78d7d",
+      "size": 27107,
+      "files": 12
+    },
+    {
+      "slug": "report-refresh",
+      "file": "report-refresh.zip",
+      "name": "기존 보고서 갱신",
+      "description": "기존 보고서에서 수정할 문구를 찾고 확인된 변경표로 새 파일을 만듭니다. 보고서의 양식을 유지하며 지난주 수치나 날짜를 바꿀 때 사용합니다.",
+      "packageId": "report-refresh",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "report-refresh",
+      "sha256": "1a015c6f90b3c746d220d6ac88e3b6c4e5f8e58989789e50b95919be950b0018",
+      "size": 32105,
+      "files": 13
+    },
+    {
+      "slug": "variance-analysis",
+      "file": "variance-analysis.zip",
+      "name": "실적 변동과 기여도 분석",
+      "description": "두 기간의 실적을 비교해 전체 변화에 영향을 준 항목을 찾습니다. 합계 차이와 분모를 반영한 수율 변화, 신규와 소멸 항목을 확인합니다.",
+      "packageId": "variance-analysis",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "variance-analysis",
+      "sha256": "9cbf0554ee973f84e1fb3e14daeeec66676257959aaf7ee6edbd8a25e449733b",
+      "size": 30293,
+      "files": 12
     },
     {
       "slug": "web-api-discovery",
@@ -189,22 +259,22 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "web-api-discovery",
-      "sha256": "3bce9df34dfcb32cea9936b469f5feb3626bea0e3196937c75a2aebd4c25311f",
-      "size": 34119,
+      "sha256": "06666a6c7da16a4fedf29bb95ca3c3f1456af7a9e4b7e14377d5821e8aed9610",
+      "size": 34684,
       "files": 12
     },
     {
       "slug": "web-interface",
       "file": "web-interface.zip",
       "name": "웹 화면 만들고 다듬기",
-      "description": "기존 웹앱의 화면, 페이지, 컴포넌트를 기존 디자인과 실행 환경에 맞춰 개선합니다. 단일 HTML 보고서와 브라우저 업무 자동화는 별도 역할입니다.",
+      "description": "새 웹 화면 시안을 단일 HTML로 만들거나 기존 웹앱의 페이지와 컴포넌트를 개선합니다. 단일 HTML 보고서와 브라우저 업무 자동화는 별도 역할입니다.",
       "packageId": "web-interface",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "web-interface",
-      "sha256": "7473a507717eb9b8a4ecaa8cfbfcba8b204aa093699f73b3de916db1af210d75",
-      "size": 29868,
+      "sha256": "d2e1d281b950525e4fb28d4864301f29f99352c8b7baf6e4865660dbd4e0f4fa",
+      "size": 30625,
       "files": 11
     },
     {
@@ -217,23 +287,23 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "website-rebuild",
-      "sha256": "e08505a21e045a020f4b0986fc73fe573b093cbabc59695b66d55c2c2f14c5f8",
-      "size": 35043,
+      "sha256": "d55fc3361d19b4771a38d0867a948dd893b1aace3685e91af089f35f23259c63",
+      "size": 35569,
       "files": 14
     },
     {
       "slug": "work-context-catalog",
       "file": "work-context-catalog.zip",
       "name": "내 업무 지도 만들기",
-      "description": "Claude Code 사용 기록을 업무별로 분류하고 전체 세션의 업무 흐름과 사용 도구를 지도로 정리합니다. 개인 기억과 업무 지식 후보를 추출하거나 개인 선호, 업무 용어와 지표 정의를 저장, 조회, 정정, 점검할 때 사용합니다. 현재 대화의 효율 점검은 workflow-review의 역할입니다.",
+      "description": "Claude Code 사용 기록을 업무 목적별로 묶고 순서도에서 이전 요청과 Python 코드, 엑셀 수식을 비교합니다. 같은 요청의 중복 기준을 줄이고 계산법과 예외를 출처별로 확인합니다. 개인 선호와 업무 지식도 관리할 수 있습니다.",
       "packageId": "work-context-catalog",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "work-context-catalog",
-      "sha256": "798b8286fcf7cea6a4e7ed44235e456466433d1ad60a550983c633ed9d0865e7",
-      "size": 5498734,
-      "files": 32
+      "sha256": "c32e836a809744cd06f5cf09ef3f16468c98d2c08b5fbaab0f397a8f582660ac",
+      "size": 5620990,
+      "files": 50
     },
     {
       "slug": "workflow-review",
@@ -245,8 +315,8 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "workflow-review",
-      "sha256": "6e2ac2698575645a7ea117e656817d7dac7c098706e3d2fad06bef0dff80c319",
-      "size": 42131,
+      "sha256": "d0d3a17876c89070df9abffcb8269ca62002df5405010aafecfff5ef4e4bc6bc",
+      "size": 43078,
       "files": 14
     },
     {
@@ -325,24 +395,29 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "43c90f3053c58161a23c152a9f8e9a2c89a692cc9f34e54904b39381e54887e4",
-    "asset-factory.zip": "a23a8e7ce4493a03fb51498c6cbc822d36ef365871093b8f98beec2e2e40c228",
-    "datalake-query.zip": "b042a02bfe6872636022770e2fa5efc273a8427177282f46ae846167718be3d7",
-    "ehub-query.zip": "de16987789393827b9c8bda218a7c78674c1b2ac075f84c15a9e831f72976a6d",
-    "excel-to-pipeline.zip": "dfd14bad2d4337052e3fa7576bdc402a363356d4899ff2846d42636c3c98cfbd",
-    "fast-anything.zip": "a8b1314b0c6abbac70320f1ce0e80053df8f2899fd1a3925d015d61b6f5ca157",
-    "file-organizer.zip": "7b1fbe90c36b8ee3d355291f8021286c91ff008998c9d932469715bcf402ca28",
-    "html-report.zip": "cfc3d44550905fd6d4d960a4fba588759ff2a78c1698f4cae1f86bae6241111d",
-    "huashu-presentation.zip": "a2ea883fdc8d583ffd1dcd15c647e2b15281b0ec920164569c6980cae1bcd353",
-    "karpathy-guidelines.zip": "317b59cad88fa94cafc4f4048a6fdde19d28ac9641f5c1bfded61c235f31c986",
+    "SHA256SUMS.txt": "33aea0956bd3533b04d03e9bb58c2c5f4f307eaa464a484a37ee8e7dd173e6aa",
+    "asset-factory.zip": "222138b9eb0f67a884cf3d3ab4fec6d7f5eed3f66ceb7025c84f28b6401969dc",
+    "datalake-query.zip": "094cc77a96687b586be26c6fed1c46936d1cceb1abf7cfc4f44621b6cb9e8ee2",
+    "ehub-query.zip": "02ec8d577977049ddd715739c2eae415efc6b19474a18ef10f4c05681820a5bb",
+    "excel-to-pipeline.zip": "f8365a84db7b8793ca1713f188de8a97c35d89f73ee7ad36f47c6b95fa3e7f99",
+    "fast-anything.zip": "76fcd16c1ff6d897d16eef675e2fce01ca8718a0a69ac76a6491a3df26b2e6ba",
+    "file-organizer.zip": "ff787291c7eecf855b11797e480e9e514ab67576f88cbe5424519b7dd9f1d3e5",
+    "html-report.zip": "a4ab799f56d740c917223e237a10eab425b7aab15ff7c13ce34025de5dd84a33",
+    "huashu-presentation.zip": "d6f97ab4a439145917589e1d36b7e2b900b7c7ad084e2e5cf2f148e75ca6fe1c",
+    "karpathy-guidelines.zip": "a25709be7046a71fbbdf51b0fd9b6fe9d47a7dc207314e7e3dc31321d7c50a14",
     "manufacturing-oracle-mcp-0.1.1-20261130.zip": "371f90c5088e4ea0da670754369963238307c32dcc5811ea9a0f86898b7810d0",
-    "oracle-query.zip": "f607d902dae7ad36417839b1736b32e88529be9c32637ebc4665f02bc167ce3c",
-    "presentation.zip": "8f2f48173ac9b04d5ea5367688334157da78c88a11725a6e157e8a6ec3bda9db",
-    "web-api-discovery.zip": "3bce9df34dfcb32cea9936b469f5feb3626bea0e3196937c75a2aebd4c25311f",
-    "web-interface.zip": "7473a507717eb9b8a4ecaa8cfbfcba8b204aa093699f73b3de916db1af210d75",
-    "website-rebuild.zip": "e08505a21e045a020f4b0986fc73fe573b093cbabc59695b66d55c2c2f14c5f8",
-    "work-context-catalog.zip": "798b8286fcf7cea6a4e7ed44235e456466433d1ad60a550983c633ed9d0865e7",
-    "workflow-review.zip": "6e2ac2698575645a7ea117e656817d7dac7c098706e3d2fad06bef0dff80c319",
-    "등록_설치_안내.html": "576d8c6abe346238295943d63b03ca04e8bfef17d0c38cc37639af4980164778"
+    "meeting-actions.zip": "2453a2cb1cac5b053029c4b9b049ffebcd00f7b1296f1d7a8b10640093e6141c",
+    "oracle-query.zip": "eb271a73b123f28fefe57df42a58a4325a98486d0b8e867697ce08eecab88986",
+    "presentation.zip": "011497e5bdb3e09088a9336cbef2133f582a46aeca9c5356e12366ecb8541bc3",
+    "report-audit.zip": "501c40f5b95f7244431cec5abba15696ce7dc027a72c55a31f8aca7be229c6b9",
+    "report-planner.zip": "3f230dd3e205a5e12fd645ab6c2e699e29b41771419dda4094c339d2c1a78d7d",
+    "report-refresh.zip": "1a015c6f90b3c746d220d6ac88e3b6c4e5f8e58989789e50b95919be950b0018",
+    "variance-analysis.zip": "9cbf0554ee973f84e1fb3e14daeeec66676257959aaf7ee6edbd8a25e449733b",
+    "web-api-discovery.zip": "06666a6c7da16a4fedf29bb95ca3c3f1456af7a9e4b7e14377d5821e8aed9610",
+    "web-interface.zip": "d2e1d281b950525e4fb28d4864301f29f99352c8b7baf6e4865660dbd4e0f4fa",
+    "website-rebuild.zip": "d55fc3361d19b4771a38d0867a948dd893b1aace3685e91af089f35f23259c63",
+    "work-context-catalog.zip": "c32e836a809744cd06f5cf09ef3f16468c98d2c08b5fbaab0f397a8f582660ac",
+    "workflow-review.zip": "d0d3a17876c89070df9abffcb8269ca62002df5405010aafecfff5ef4e4bc6bc",
+    "등록_설치_안내.html": "bca1767c57892f0b3163098ffeda0c77be76bb41ef235cbb9f0e116f08b9e584"
   }
 }

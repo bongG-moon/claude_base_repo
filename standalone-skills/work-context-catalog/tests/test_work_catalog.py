@@ -426,14 +426,14 @@ class CatalogTests(unittest.TestCase):
         with patch('work_catalog.discover_session_roots',side_effect=AssertionError('must not discover')), patch('work_catalog.render',return_value='<html></html>'):
             for i,args in enumerate(cases):
                 output=self.root/('out'+str(i))
-                self.assertEqual(0,main(args+['--output',str(output)]))
+                self.assertEqual(0,main(args+['--output',str(output),'--include-json']))
                 r=json.loads((output/'catalog.json').read_text(encoding='utf-8'))
                 self.assertEqual(0 if '--no-sessions' in args else 1,r['summary']['observed_sessions'])
 
     def test_cli_no_roots_discovers_only_mocked_known_stores(self):
         home=self.root/'home'; jsonl(home/'.claude/projects/a/s.jsonl',claude_rows())
         with patch('work_catalog.Path.home',return_value=home), patch.dict('os.environ',{},clear=True), patch('work_catalog.render',return_value='<html></html>'):
-            self.assertEqual(0,main(['--output',str(self.root/'out')]))
+            self.assertEqual(0,main(['--output',str(self.root/'out'),'--include-json']))
         r=json.loads((self.root/'out/catalog.json').read_text(encoding='utf-8'))
         self.assertEqual(1,r['summary']['observed_sessions'])
         self.assertTrue(r['coverage']['auto_session_discovery'])

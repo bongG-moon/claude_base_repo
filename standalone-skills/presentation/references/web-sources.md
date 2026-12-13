@@ -14,3 +14,9 @@
 [Jinba의 두 열 균형 점검](https://github.com/carnot-tech/jinba-consulting-pptx-skill/commit/3a76687b639de8d7794844e4c27e5e09fb586d38)은 큰 글 중심 비교 구획에만 권고로 반영했습니다. [PPT Master의 줄바꿈 방지 원칙](https://github.com/hugohe3/ppt-master/commit/5860bbe22076339160a73f200a0ea02b382fe6ef)은 숫자와 단위를 붙여 읽는 데 적용했습니다.
 
 Dashi의 최신 [PPTX 엔진 라이선스](https://github.com/chuspeeism/dashi-ppt-skill/blob/21dc7e5fc8c3a0d7f6a94948153dd1ee954f4e64/skills/dashi-ppt/project/packages/html-deck-to-pptx/LICENSE)는 별도 추출 사용을 제한하므로 제품에 복사하지 않았습니다. 공식 도구 자체의 비교 실행과 엔진을 분리해 배포하는 것은 다릅니다.
+
+## 2026-12-12 배포본 점검
+
+- [Jinba 표 가독성 점검](https://github.com/carnot-tech/jinba-consulting-pptx-skill/commit/8f58f73a5e9e5e0c1ca5b74665a54ee4dfd1cc2b)을 참고해 실제 줄바꿈이 있는 한글 표의 좁은 열을 별도 경고합니다. [PPT Master 화면 점검](https://github.com/hugohe3/ppt-master/blob/f266a32917550b9adbeff692883c3068f8732c4a/skills/ppt-master/references/visual-review.md)의 글상자 내부 잘림 항목을 긴 본문에도 적용합니다. 코드와 라이선스 대상 자산은 가져오지 않았습니다.
+- [Huashu Design](https://github.com/alchaincyf/huashu-design/tree/43dc901889c24750a5661fd8defdd98695c57155)은 독립 발표 스킬에 보존한 9개 파일의 Git 객체가 동일합니다. Frontend Slides 세 원본 및 dom-to-pptx 2.1.3도 이미 반영된 버전과 동일합니다.
+- [Impeccable](https://github.com/pbakaus/impeccable/tree/b1f13fb119aae2a19c84545bc2f57d71c6cd2a20)의 부분 수정 범위 유지 원칙만 적용합니다. 브랜드나 사실을 바꾸지 않으며 추가 생성 단계와 설치기를 도입하지 않습니다.

@@ -13,6 +13,7 @@ import unicodedata
 _SIGNAL = re.compile(
     r'앞으로|다음부터|항상|언제나|매번|기본|평소|선호|좋아해|주로|담당|기억|뜻|의미|정의|[=÷/]|산식|계산|산출|집계|판정|분류|간주'
     r'|비율|수치|비중|평균|기간|시간|단위|건수|개수|인원|금액|합계|지표|수량|나눈|분모|분자|제외|포함|중복|이상|이하|초과|미만'
+    r'|최대|한도|도달|누락|미등록|불일치|부족|결함|[≤≥]'
     r'|prefer|always|usually|work as|responsible|role|remember|by default|from now on|going forward|means|stands for|is |are ',
     re.I,
 )
@@ -65,6 +66,12 @@ _QUALIFIER = re.compile(
     r'^(?:단[, ]|다만|예외|단서|제외|단위|분모|분자|적용\s*기간|except\b|unless\b|excluding\b|however\b)'
     r'|^.{1,60}(?:은|는|을|를)\s*(?:제외|포함)한다|^.{1,60}\b(?:is|are) excluded\b', re.I,
 )
+_BUSINESS_RULE = re.compile(
+    r'(?:이상|이하|미만|초과|도달|누락|미등록|불일치|부족|결함|[≥≤])'
+    r'.{0,85}(?:이면|하면|라면|일 때|경우|때는|있으면|시\s).{0,80}'
+    r'(?:보류|검토|재검사|재처리|승인|차단|대기|제외|반려|정정|중단|보충|재시도|재산출)'
+    r'(?:한다|합니다|이다|된다|로\s*둔다)[.!。]?$'
+    r'|(?:재시도|재처리|재검사|재계산|재조회|반복).{0,30}최대\s*\d+\s*(?:회|번)(?:까지)?(?:로 제한한다|이다|입니다|만 허용한다)[.!。]?$')
 _REQUEST = re.compile(
     r'(?:계산|집계|분류|판정|정의|간주|제외|포함|정리|분석|산출)해(?:\s*주(?:세요|면|기)|\s*줘)?[.!。]?$'
     r'|(?:부탁해|부탁드립니다)[.!。]?$|^\s*(?:please|can you)\b', re.I,
@@ -89,7 +96,7 @@ def extract_candidates(text: str) -> list[tuple[str, str]]:
     for chunk in groups:
         if not 6 <= len(chunk) <= 240:
             continue
-        if _KNOWLEDGE.search(chunk) and not _REQUEST.search(chunk):
+        if (_KNOWLEDGE.search(chunk) or _BUSINESS_RULE.search(chunk)) and not _REQUEST.search(chunk):
             kind = 'personal-knowledge'
         elif _PREFERENCE.search(chunk):
             kind = 'personal-memory'
@@ -99,3 +106,108 @@ def extract_candidates(text: str) -> list[tuple[str, str]]:
         if len(found) == 4:
             break
     return list(found.values())
+
+
+def category(text):
+    """Label the complete claim; never strip the unit, denominator or exception."""
+    if re.search(r'보류|종료|최대|한도|재시도|재처리|반복|회차', text):
+        return '반복과 종료'
+    if re.search(r'오류|누락|미등록|예외|제외|제거|중복|무효|결측', text):
+        return '예외 처리'
+    if re.search(r'이상|이하|초과|미만|[<>≤≥]|도달|경우|이면|라면', text):
+        return '판단 기준'
+    if re.search(r'나누|나눈|분자|분모|계산|산식|금액|가용|단위|비율|[=÷×*/%]', text):
+        return '계산과 단위'
+    return '용어와 기준'
+
+
+def _same_request_span(original, quote, topic):
+    """The shorter citation may omit a topic particle and a polite ending only."""
+    full = original.rstrip(' .!。')
+    cited = quote.rstrip(' .!。')
+    if full == cited:
+        return True
+    if len(cited) < 12 or full.count(cited) != 1:
+        return False
+    prefix, _, suffix = full.partition(cited)
+    subject = re.fullmatch(r'([가-힣]{2,12})[은는] ', prefix)
+    if prefix and not (subject and subject[1] in topic.split()):
+        return False
+    return suffix in ('', '해', '해줘', '해 줘', '해요', '해 주세요', '해주세요')
+
+
+def enrich_knowledge(data, project_by_session):
+    """Link already validated, bounded evidence. Do not open files or infer policy from code."""
+    notes = data['candidates']
+    knowledge = [n for n in notes if n['kind'] == 'personal-knowledge']
+    for note in knowledge:
+        note.setdefault('category', category(note['text']))
+    if not data.get('cases') and not data.get('logic'):
+        return
+    by_ref = {}
+    for n in knowledge:
+        for ref in n['evidence']:
+            by_ref.setdefault(ref, []).append(n)
+    index = len(knowledge)
+
+    def add(topic, text, refs, detail, *, source, **location):
+        nonlocal index
+        refs = list(dict.fromkeys(r for r in refs if r.partition(':')[0] in project_by_session))[:5]
+        if not refs or not 5 <= len(text) <= 512 or _BLOCK.search(unicodedata.normalize('NFKC', text)):
+            return
+        attrs = dict(topic=topic, category=category(text), detail_context=detail, **location)
+        # Enrich an existing human quote in place. A separate procedure is a separate source.
+        if source == 'request':
+            for n in by_ref.get(refs[0], []):
+                if not n.get('logic_input') and _same_request_span(n['text'], text, topic):
+                    n.update(attrs)
+                    return
+        if index >= 100:
+            data['omitted'] += 1
+            return
+        index += 1
+        notes.append(dict(id=f'K{index:02d}', kind='personal-knowledge', status='draft',
+                          text=text, evidence=refs, count=len(refs),
+                          projects=sorted({project_by_session[r.partition(':')[0]] for r in refs}), **attrs))
+
+    aliases = data.get('history_aliases', {})
+    for report in data.get('logic', []):
+        grouped = {}
+        for c in report['checks']:
+            grouped.setdefault(c['id'], []).append(c)
+        contexts = report.get('decision_context', {})
+        for key, checks in grouped.items():
+            ctx = contexts.get(key, {})
+            prefix, _, line = ctx.get('record', '').partition(':')
+            if prefix not in aliases or not re.fullmatch('L[0-9]+', line) or not re.fullmatch('D[1-9][0-9]?', key):
+                continue
+            quotes = {c.get('quote') for c in checks}
+            if len(quotes) != 1 or not all(quotes) or any(c['state'] == 'unknown' for c in checks):
+                continue
+            text = quotes.pop()
+            if ctx.get('hold_quote'):
+                text = text.rstrip('.') + '. ' + ctx['hold_quote']
+            parent = ctx.get('parent')
+            scope = f' / {parent} 충족 시' if parent else ''
+            status = '구현 차이 있음' if any(c['state'] == 'different' for c in checks) else '대조한 식 일치'
+            add(report['title'], text, [f'{aliases[prefix]}:{line}'], f'사용자 요청 {key}{scope} / {status}',
+                source='request', logic_input=report['input'], decision_id=key)
+
+    for i, case in enumerate(data.get('cases', []), 1):
+        if not case.get('matched') or not case.get('requests'):
+            continue
+        # Keep evidence in its own version and topic, even if two filenames or D-numbers match.
+        groups = []
+        for fact in case['flow'].get('knowledge', []):
+            if fact.get('basis') != '업무서':
+                continue
+            text = fact['text'].strip()
+            if _QUALIFIER.match(text) and groups:
+                groups[-1][0] += ' ' + text
+                groups[-1][1].extend(fact.get('refs', []))
+            elif text:
+                groups.append([text, list(fact.get('refs', []))])
+        for text, refs in groups:
+            if refs and not re.search(r'(?:해\s*줘|하세요|바랍니다|해\s*주세요|저장해|실행해|설치해|보내줘)', text):
+                add(case['title'], text, case['requests'], ', '.join(refs) + ' / 기록과 일치',
+                    source='procedure', case_index=i)

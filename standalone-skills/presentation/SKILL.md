@@ -5,13 +5,13 @@ description: PPT와 한국어 프레젠테이션 슬라이드를 제작합니다
 
 # 편집 가능한 HTML 발표자료
 
-**HTML 자체가 기본 완성본**입니다. 자유 HTML/CSS로 디자인하고 공통 편집기를 붙입니다. 새 제작에 이전 PPT 제작기의 job JSON, pageRole이나 고정 카드 양식을 적용하지 않습니다. 하네스나 별도 모델, 상시 서버는 필요하지 않습니다.
+**HTML 자체가 기본 완성본**입니다. 자유 HTML/CSS로 디자인하고 공통 편집기를 붙입니다. 작업 폴더를 유지하고 폴더 탐색, 변수 할당, 코드 검색을 생략합니다. 아래 절대경로 명령을 단독 실행합니다. 빌드가 막히면 원인과 초안 위치를 알립니다. 편집기를 직접 다시 쓰거나 원본을 완성본으로 전달하지 않습니다.
 
 ## 기본 흐름
 
 1. **내용과 방향**: 목적, 청중, 분량과 이미 정한 디자인을 이어받습니다. 참고 자료가 있으면 [스타일 관찰](references/style-transfer.md)부터 합니다. 참고와 디자인 지정이 모두 없을 때만 `업무 보고형 / 에디토리얼형 / 기술 설명형 / 알아서 구성 / 직접 지정`을 한 번 제시하고 분량과 폰트도 같은 질문에 묶습니다. `알아서`는 바로 제작합니다.
-2. **자유 HTML 작성**: [작성 규약](references/free-html.md)을 읽고 장마다 `결론 / 근거 / 시각 구조`를 한 줄로 잡은 뒤 `presentation/.work/deck-source.html`에 전체 HTML을 작성합니다. 별도 계획서나 승인 단계를 추가하지 않습니다. 비교, 분기와 순서에 맞게 HTML/CSS와 인라인 SVG를 구성합니다. 문구에는 `data-edit`, 이동/크기 변경할 묶음에는 `data-object`를 붙입니다.
-3. **편집기 결합과 전달**: `python "스킬폴더/scripts/slides.py" build --source "presentation/.work/deck-source.html" --output "presentation/outputs/발표본.html"`을 실행합니다. 브라우저가 있으면 [화면 검사](references/free-html.md#화면-검사)를 한 번 실행하여 모든 장의 화면과 잘림·겹침 후보를 봅니다. 발견된 문제는 저작 소스를 고친 뒤 새 파일로 빌드하고 영향받은 장만 재확인합니다. 화면 확인 불가는 구조 검사와 구분합니다.
+2. **자유 HTML 작성**: 기본은 1280×720입니다. `<main id="deck"><section class="slide" id="s1"><h1 data-edit>제목</h1></section></main>` 구조에서 장마다 고유 ID를 쓰고 CSS는 head에 둡니다. 스크립트와 외부 리소스는 넣지 않습니다. 복잡한 배치만 [작성 규약](references/free-html.md)을 참고합니다. 장마다 `결론 / 근거 / 시각 구조`를 한 줄로 잡은 뒤 `presentation/.work/deck-source.html`에 전체 HTML을 작성합니다. 별도 계획서나 승인 단계를 추가하지 않습니다. 비교, 분기와 순서에 맞게 HTML/CSS와 인라인 SVG를 구성합니다. 문구에는 `data-edit`, 이동/크기 변경할 묶음에는 `data-object`를 붙입니다.
+3. **편집기 결합과 전달**: `python -X utf8 -B "${CLAUDE_SKILL_DIR}/scripts/slides.py" build --source "presentation/.work/deck-source.html" --output "presentation/outputs/발표본.html"`을 실행합니다. `ok:true`의 `outputPath`와 장 수를 확인합니다. 브라우저가 있으면 [화면 검사](references/free-html.md#화면-검사)를 한 번 실행하여 모든 장의 화면과 잘림·겹침 후보를 봅니다. 발견된 문제는 저작 소스를 고친 뒤 새 파일로 빌드하고 영향받은 장만 재확인합니다. 화면 확인 불가는 구조 검사와 구분합니다.
 
 발표 화면은 **한 화면에 한 장**이며 이전/다음 버튼, 좌우 방향키와 페이지 번호로 넘깁니다. 세로 스크롤 문서로 전달하지 않습니다. 전체 장표는 별도 보기로 열고 인쇄에는 모든 장을 포함합니다.
 

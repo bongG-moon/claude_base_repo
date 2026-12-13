@@ -58,6 +58,17 @@ class QueryPreviewTests(unittest.TestCase):
         self.assertEqual(result['rows'], [])
         self.assertEqual(result['dataRowsReturned'], 0)
 
+    def test_zero_saved_rows_partial_is_not_a_successful_empty_query(self):
+        rid, _ = self.fixture([], status='partial', complete=False, reason='byte_limit')
+        result = preview_result(self.store, 'demo', rid)
+        self.assertEqual((result['outcome'],result['complete'],result['reason']),('partial',False,'byte_limit'))
+
+    def test_escaped_column_names_without_rows_do_not_exceed_budget(self):
+        rid, _ = self.fixture([], ['\t'*126 + str(i) for i in range(40)])
+        result = preview_result(self.store, 'demo', rid)
+        self.assertLessEqual(len(json.dumps(result, ensure_ascii=False)), 8000)
+        self.assertTrue(result['columnsTruncated'])
+
     def test_requested_maximum_rows_and_character_budget(self):
         result_id, data = self.fixture([[index, '매우 긴 내용 ' * 500] for index in range(100)])
         original = data.read_bytes()

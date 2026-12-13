@@ -49,6 +49,39 @@ class ContextCliTests(unittest.TestCase):
         self.assertIsInstance(json.loads(completed.stdout), dict)
         self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(), before)
 
+    def test_project_receipt_describes_structure_without_row_or_header_values(self):
+        with tempfile.TemporaryDirectory() as folder:
+            completed = self.call("--output", Path(folder) / "result")
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            summary = json.loads(completed.stdout)
+            tables = self.result["tables"]
+            self.assertEqual(summary["tables_omitted"], max(0, len(tables)-3))
+            self.assertEqual(summary["table_layouts"], [
+                {"sheet": t["sheet"], "range": t["range"], "header_rows": t["header_rows"],
+                 "columns": len(t["columns"]), "data_rows": len(t["rows"])}
+                for t in tables[:3]])
+
+    def test_many_sheets_prioritize_late_error_keep_complete_summary_on_disk(self):
+        import openpyxl
+        with tempfile.TemporaryDirectory() as folder:
+            self.source = Path(folder) / "many.xlsx"
+            book = openpyxl.Workbook()
+            for i in range(12):
+                sheet = book.create_sheet(f"S{i}")
+                sheet.append(["key", "qty"])
+                sheet.append(["A", 1])
+            sheet["B2"] = "#REF!"
+            book.save(self.source)
+            book.close()
+            run = self.call("--output", Path(folder) / "project")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            receipt = json.loads(run.stdout)
+            self.assertEqual(receipt["sheet_error_summary"][0]["sheet"], "S11")
+            self.assertEqual(len(receipt["sheet_error_summary"]), 5)
+            self.assertEqual(receipt["sheet_summary_omitted"], 8)
+            full = json.loads(Path(receipt["summary_file"]).read_text("utf-8"))
+            self.assertEqual(len(full["sheet_error_summary"]), 13)
+
     def test_invalid_limits_rejected_before_processing(self):
         for args in (("--sample-rows", "1001"), ("--sample-rows", "-1"),
                      ("--context-chars", "1023"), ("--context-chars", "50001")):

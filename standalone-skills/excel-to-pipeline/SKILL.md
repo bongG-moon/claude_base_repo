@@ -11,13 +11,13 @@ description: xlsx/xlsm의 여러 시트·표·수식과 내장 VBA를 분석해 
 
 ## 실행
 
-`<스킬 폴더>`는 `scripts/excel_pipeline.py`를 포함한 실행 자료 폴더입니다. 입력과 결과 위치가 있으면 아래 명령을 첫 호출로 실행합니다. Python 또는 openpyxl 누락 오류를 받은 경우에만 설치 상태를 확인합니다.
+`<스킬 폴더>`는 `scripts/excel_pipeline.py`를 포함한 실행 자료 폴더입니다. 입력 파일이 정해지면 아래 명령 한 번으로 처리합니다. 구조와 계산 수 요청은 결과의 `table_layouts`(앞 3개 표의 범위와 크기), `tables_omitted`, `formula_status`와 `outputPath`로 답하고 끝냅니다. 결과 폴더와 원본 행을 다시 읽지 않습니다. 결과 폴더를 지정하지 않았다면 `--output`을 생략하면 회차별로 새 폴더를 만듭니다. Python 또는 openpyxl 누락 오류를 받은 경우에만 설치 상태를 확인합니다.
 
 ```text
-python -X utf8 "<스킬 폴더>/scripts/excel_pipeline.py" "<입력.xlsx 또는 입력.xlsm>" --output "<업무폴더>/excel-to-pipeline/outputs/<작업명>"
+python -X utf8 -B "${CLAUDE_SKILL_DIR}/scripts/excel_pipeline.py" "<지정한 원본 파일 경로>"
 ```
 
-구조 확인만 요청하면 `--output` 대신 `--context-only`로 파일 없이 요약합니다.
+결과 폴더를 지정하면 `--output "<지정한 새 폴더>"`를 붙입니다. 구조 확인만 요청하면 `--context-only`로 파일 없이 요약합니다.
 한 요청은 한 결과 폴더에 모으고 첫 분석을 재사용합니다. inspect 후 같은 분석을
 반복하거나 기존 폴더를 덮어쓰지 않습니다.
 전체 시트는 코드에서 블록 단위로 읽습니다. 25만 셀을 넘었다는 이유로 수동 분할하거나
@@ -33,7 +33,7 @@ python -X utf8 "<스킬 폴더>/scripts/excel_pipeline.py" "<입력.xlsx 또는 
 
 ## 결과 확인과 전달
 
-1. 생성이 성공하면 콘솔 요약과 결과 위치를 전달합니다. 특정 값이나 수식 설명도 요청받으면
+1. 생성되면 콘솔 요약과 결과 위치를 전달합니다. 시트 요약은 오류와 외부 참조를 우선해 최대 5개만 표시합니다. 나머지는 필요할 때만 `summary_file`에서 확인합니다. 특정 값이나 수식 설명도 요청받으면
    `_details/model_context.json` 한 파일의 해당 표본과 대표 수식부터 확인합니다. 답이 있으면 거기서 마칩니다.
    표본에 없을 때만 해당 표의 필요한 행과 열을 Python으로 읽습니다. 기본 **12,000자, 표별 앞 5행**이며
    `--sample-rows`는 최대 1,000행입니다. `--context-chars`로 더 줄일 수 있습니다.

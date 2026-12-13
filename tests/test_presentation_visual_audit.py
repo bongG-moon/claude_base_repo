@@ -14,11 +14,35 @@ NODE=Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/
 MODULES=NODE.parent.parent/'node_modules'
 _BROWSER_RELATIVE='ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-win64/chrome-headless-shell.exe'
 _BROWSER_ROOTS=[Path(os.environ.get('LOCALAPPDATA', Path.home()/'AppData/Local')), Path.home()/'AppData/Local']
-BROWSER=next((base/_BROWSER_RELATIVE for base in _BROWSER_ROOTS if (base/_BROWSER_RELATIVE).exists()), _BROWSER_ROOTS[0]/_BROWSER_RELATIVE)
+_BROWSERS = [base/_BROWSER_RELATIVE for base in _BROWSER_ROOTS]
+_BROWSERS += [Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Google/Chrome/Application/chrome.exe']
+BROWSER=next((p for p in _BROWSERS if p.is_file()), _BROWSERS[0])
 
 
 @unittest.skipUnless(NODE.exists() and (MODULES/'playwright').exists() and BROWSER.exists(), 'existing browser/runtime not available')
 class AuditTests(unittest.TestCase):
+    def test_brief_audit_flags_wrapped_korean_and_preserves_manual_breaks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source=Path(temp)/'source.html'
+            source.write_text('''<!doctype html><html><head><style>
+            .slide{width:800px;height:450px;position:relative;overflow:hidden}
+            table{table-layout:fixed;width:400px;font:20px sans-serif}td{width:23px;word-break:break-all}
+            </style></head><body><main id="deck"><section class="slide">
+            <table><tr><td>생산구분</td><td>수<br>율</td><td>합계</td><td style="width:250px">생산구분</td></tr></table>
+            <p style="height:20px;width:240px;overflow:hidden">'''+'설비 가동 정보 '*40+'''</p>
+            </section></main></body></html>''',encoding='utf8')
+            run=subprocess.run([str(NODE),str(SCRIPT),'--audit-only','--brief','--input',str(source),
+                                '--node-modules',str(MODULES),'--browser',str(BROWSER)],
+                               capture_output=True,text=True,encoding='utf8',timeout=45)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+            report=json.loads(run.stdout)
+            self.assertNotIn('output', report)
+            self.assertEqual(report['warningSlides'],[1])
+            warnings={w['code']:w for w in report['layoutWarnings']}
+            self.assertEqual(warnings['narrow_table_column']['example']['text'],'생산구분')
+            self.assertTrue(warnings['source_layout_overflow']['example']['elementOverflow'])
+            self.assertNotIn('slideSizes',report)
+
     def test_catches_slide_overflow_and_svg_line_through_html_label(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); source=root/'source.html'; shots=root/'screenshots'

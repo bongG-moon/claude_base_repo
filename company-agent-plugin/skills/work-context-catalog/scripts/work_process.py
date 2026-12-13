@@ -33,6 +33,10 @@ _PATTERNS = [
     ('publish', r'배포|게시|전송|발송|저장|내보내|기억해|기억하|기억해둬|\b(?:publish|export|save|send|deploy)\b'),
 ]
 ACTION = re.compile('|'.join('(?P<' + key + '>' + expression + ')' for key, expression in _PATTERNS), re.I)
+_EXTRA = {'analyze': '요약|조사|진단|측정|판정(?=해|하|$)', 'clean': '정렬|분류', 'read': '수집',
+          'write': '구현|편집', 'aggregate': '산출', 'verify': '검사', 'publish': '공유'}
+BUSINESS_ACTION = re.compile('|'.join('(?P<' + key + '>' + expression
+    + ('|' + _EXTRA[key] if key in _EXTRA else '') + ')' for key, expression in _PATTERNS), re.I)
 GENERIC = {'자료', '데이터', '파일', '내용', '결과', '결과물', '표', '목록', '현황', '보고서', '리포트',
     '업무', '작업', '코드', '구조', '부분', '다음', '이번', '이전', '그것', '이것', '해당', '전체',
     '우선', '다시', '계속', '먼저', '나중', '함께', '관련', '기존', '직접', '새로운', '하나', '모든',
@@ -58,7 +62,7 @@ REFERENCE_REJECTION = re.compile(
     r'^\s*(?:아니|아닌|말고|무시|대신|제외|버리|버려|빼고|빼서|제쳐|잊고|'
     r'(?:사용|참고|활용)하지|쓰지)')
 ACTION_NEGATION = re.compile(
-    r'(?:을|를)?\s*(?:(?:하지|지)\s*(?:마|말)|(?:하지는|지는)\s*마|(?:하지|지)\s*않|안\s*하)')
+    r'(?:[을를은는])?\s*(?:(?:하지|지)(?:는|도)?\s*(?:마|말|않)|안\s*하|금지|불필요|생략|없이|필요\s*없)')
 # Shared process words or reporting periods alone do not identify a work target.
 REFERENCE_GENERIC = GENERIC | {'스킬', '기억', '지식', '기준', '과정', '방식', '집계', '계산',
     '분석', '정리', '중복', '제거', '저장', '생성', 'skill', 'memory', 'knowledge',
@@ -101,7 +105,7 @@ def phrase(text, clean, limit=64):
     words = re.findall(r'[가-힣A-Za-z0-9][가-힣A-Za-z0-9_.-]*', text)
     result = []
     for word in words:
-        word = re.sub(r'(?:에서는|으로부터|에서|으로|까지|에게|처럼|을|를|은|는|의|에|로|과|와)$', '', word)
+        word = re.sub(r'(?<=.)(?:에서는|으로부터|에서|으로|까지|에게|처럼|을|를|은|는|의|에|(?<=..)로|(?<=..)과|(?<=..)와)$', '', word)
         word = re.sub(r'^(?:하고|해서|해주고|한뒤|한후|해줘)', '', word)
         if len(word) < 2 or word in FILLER or re.fullmatch(r'\d+', word):
             continue
@@ -169,7 +173,7 @@ def _result_reference(text):
     return 'prior_result'
 
 
-def request_steps(text, clean):
+def request_steps(text, clean, *, verbs=None):
     """Normalize explicit actions in source order; no implicit pipeline stages."""
     # Code, attached context and long values are not natural-language tasks.
     text = _visible_request(re.sub(r'```[\s\S]*?```', ' ', text[:32000]))
@@ -179,15 +183,17 @@ def request_steps(text, clean):
         return {'kind': 'non_work', 'subject': '', 'steps': [], 'failure': False}
     if re.search(r'(?:아직\s*)?실행하지\s*마|만약.+(?:순서|방법|가능)|(?:가능한지|할\s*수\s*있는지)\s*(?:알려|설명)', text):
         return {'kind': 'insufficient', 'subject': '', 'steps': [], 'failure': False}
-    actions = list(ACTION.finditer(text))
+    actions = list((BUSINESS_ACTION if verbs is not None else ACTION).finditer(text))
     steps, end, subject = [], 0, ''
-    for match_index, match in enumerate(actions[:MAX_STEPS]):
+    for match_index, match in enumerate(actions[:MAX_STEPS * 3]):
+        if len(steps) >= MAX_STEPS:
+            break
         english = bool(re.match('[A-Za-z]', match.group()))
         # "집계 오류를 확인" requests verification, not another aggregation.
         # Keep the noun phrase as the next action's target.
         if match.lastgroup != 'read' and re.match(r'\s*(?:오류|결과|방법|기능|과정|도구|규칙|원인|기준|여부|항목|보고서|자료|내용)(?=을|를|의|\s|$)', text[match.end():match.end()+30]):
             continue
-        if ACTION_NEGATION.match(text[match.end():match.end()+30]):
+        if ACTION_NEGATION.match(text[match.end():match.end()+30]) or re.search(r'(?:^|\s)안\s*$', text[max(0, match.start()-6):match.start()]):
             end = match.end()
             continue
         if english and re.search(r"\b(?:do not|don't|never)\s*$", text[max(0, match.start()-20):match.start()], re.I):
@@ -210,6 +216,8 @@ def request_steps(text, clean):
         if action == 'dedupe':
             target = (target + ' 중복 항목').strip()
         # A label alone is deliberately not a claim about an algorithm, file or completion.
+        if verbs is not None:
+            verbs.append(match.group())
         steps.append({'action': action, 'target': target or '앞선 자료',
                       'operation': ACTION_LABELS[action], 'evidence': 'user_request'})
         end = match.end()
