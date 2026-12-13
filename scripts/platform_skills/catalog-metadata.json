@@ -1,5 +1,6 @@
 {
   "excel-to-pipeline": {
+    "usageExample": "첨부한 엑셀에서 월별 합계를 계산하는 수식을 찾아줘. 다음 달에도 같은 계산을 할 수 있도록 Python 코드와 작업 순서를 만들어 줘.",
     "displayName": "엑셀 업무를 Python 처리로",
     "desc": "XLSX와 XLSM의 표, 수식과 접근 가능한 VBA를 분석해 재실행 가능한 Python 처리와 업무 흐름 설명서를 만듭니다. 요청하면 필요한 데이터와 선행 수식만 새 XLSX로 보존합니다. 모든 Excel 함수와 매크로의 자동 변환을 보장하지 않습니다.",
     "workTags": [
@@ -43,6 +44,7 @@
     "distribution": "portable"
   },
   "work-context-catalog": {
+    "usageExample": "지난달 Claude Code에서 주간 보고서를 만든 기록을 찾아 자주 반복한 작업 순서와 판단 기준을 순서도로 정리해 줘.",
     "displayName": "내 업무 지도 만들기",
     "desc": "Claude Code 사용 기록을 업무별로 분류하고 전체 세션의 업무 흐름과 사용 도구를 지도로 정리합니다. 개인 기억과 업무 지식 후보를 추출하거나 개인 선호, 업무 용어와 지표 정의를 저장, 조회, 정정, 점검할 때 사용합니다. 현재 대화의 효율 점검은 workflow-review의 역할입니다.",
     "workTags": [
@@ -87,6 +89,7 @@
     "distribution": "portable"
   },
   "presentation": {
+    "usageExample": "첨부한 기획안을 팀 회의에서 발표할 5장짜리 자료로 만들어 줘. 참고 PPT의 색과 글꼴을 살리고 브라우저에서 문구를 고칠 수 있게 해 줘.",
     "displayName": "편집 가능한 HTML 발표자료",
     "desc": "참고 PPT, HTML과 이미지의 글꼴, 배치, 도형과 색 조합을 새 내용에 반영합니다. 자유 HTML로 제작하고 브라우저에서 문구와 개체를 수정해 저장합니다. 요청하면 저장된 HTML을 PPTX로 내보냅니다.",
     "workTags": [
@@ -165,6 +168,7 @@
     "distribution": "portable"
   },
   "html-report": {
+    "usageExample": "첨부한 월별 실적표로 브라우저에서 열 수 있는 HTML 보고서를 만들어 줘. 월별 추이는 차트로, 품목별 실적은 검색할 수 있는 표로 보여 줘.",
     "displayName": "오프라인 HTML 업무 보고서",
     "desc": "데이터나 텍스트를 브라우저에서 볼 수 있는 HTML 보고서로 만듭니다. 표를 검색하고 정렬하거나 CSV로 내려받을 수 있고, 차트에 마우스를 올리면 값이 표시됩니다.",
     "workTags": [
@@ -241,6 +245,7 @@
     "distribution": "portable"
   },
   "file-organizer": {
+    "usageExample": "선택한 폴더의 문서와 사진을 종류별로 나누고 싶어. 파일을 옮기기 전에 어디로 이동할지 계획부터 보여 줘.",
     "displayName": "되돌릴 수 있는 폴더 정리",
     "desc": "지정 폴더의 파일 이동 계획을 보여주고 요청한 정리만 실행합니다. 삭제, 덮어쓰기 없이 이동하고 기록으로 되돌립니다.",
     "workTags": [
@@ -279,6 +284,7 @@
     "distribution": "portable"
   },
   "karpathy-guidelines": {
+    "usageExample": "첨부한 코드에서 날짜 계산이 틀리는 부분을 찾아줘. 필요한 부분만 고치고 월말 입력으로 결과를 확인해 줘.",
     "displayName": "근거로 확인하는 개발 지침",
     "desc": "코드, 스크립트, MCP, 실행형 스킬 제작과 검토에서 범위를 작게 유지하고 기존 코드를 활용하며 실제 근거로 결과를 확인하도록 돕는 개발 지침입니다.",
     "workTags": [
@@ -357,6 +363,7 @@
     "distributionReason": "전체 제작판 asset-factory로 통합된 이전 이름의 호환 소스입니다. 기본 하네스에 설치하지 않으며 개별 ZIP도 만들지 않습니다."
   },
   "asset-factory": {
+    "usageExample": "매주 여러 팀의 엑셀을 같은 양식으로 합치는 일을 스킬로 만들어 줘. 첨부한 예시 파일로 합계가 맞는지도 확인해 줘.",
     "displayName": "반복 업무를 스킬이나 도구로 만들기",
     "desc": "반복 업무를 스킬로 만들거나 수정합니다. 파일 처리와 계산은 Python으로 구현하고, 여러 AI 프로그램에서 같은 기능을 호출할 때는 MCP 도구를 만듭니다.",
     "workTags": [
@@ -550,6 +557,7 @@
     "distributionReason": "검증된 경험의 학습 접수와 적용은 기본 하네스의 기존 저장소와 후크를 사용합니다. 별도 개별 ZIP은 만들지 않습니다."
   },
   "website-rebuild": {
+    "usageExample": "첨부한 화면처럼 목록과 상세 영역을 배치해 줘. 목록에서 항목을 누르면 오른쪽에 상세 정보가 보이게 해 줘.",
     "displayName": "참고 화면으로 웹 만들기",
     "desc": "URL이나 화면 이미지를 참고해 웹 디자인과 필요한 동작을 재현합니다. 실제 확인한 화면과 추정한 부분을 구분하고 기존 프로젝트에 편집 가능한 코드로 만듭니다.",
     "workTags": [
@@ -593,6 +601,7 @@
     "distribution": "portable"
   },
   "web-interface": {
+    "usageExample": "팀 회의실 예약 현황을 날짜별로 볼 수 있는 웹 화면을 HTML 파일 하나로 만들어 줘. 빈 시간과 예약 시간을 구분해 줘.",
     "displayName": "웹 화면 만들고 다듬기",
     "desc": "기존 웹앱의 화면, 페이지, 컴포넌트를 기존 디자인과 실행 환경에 맞춰 개선합니다. 단일 HTML 보고서와 브라우저 업무 자동화는 별도 역할입니다.",
     "workTags": [
@@ -635,6 +644,7 @@
     "distribution": "portable"
   },
   "oracle-query": {
+    "usageExample": "Oracle에 저장한 조회 목록을 보여 줘. 내가 고른 쿼리의 날짜 조건을 확인하고 이번 주 결과를 파일로 저장해 줘.",
     "displayName": "Oracle 데이터 조회",
     "desc": "Oracle 쿼리를 저장하며 작은 실제 조회로 확인하고, 새 요청은 다시 조회합니다. 결과는 파일로 저장하며 Python으로 A 결과를 B의 조건에 전달할 수 있습니다.",
     "workTags": [
@@ -674,6 +684,7 @@
     "distribution": "portable"
   },
   "datalake-query": {
+    "usageExample": "첨부한 조회 SQL에서 사용하는 데이터레이크 테이블 경로와 기간 조건을 확인하고, 이번 달 결과를 파일로 저장해 줘.",
     "displayName": "Datalake 데이터 조회",
     "desc": "SQL의 테이블 경로로 Datalake를 조회하고 등록 쿼리를 작은 실제 조회로 확인합니다. 새 요청은 다시 조회하며 결과 파일과 Python 연속 조회를 사용합니다.",
     "workTags": [
@@ -715,6 +726,7 @@
     "distribution": "portable"
   },
   "ehub-query": {
+    "usageExample": "E-HUB에서 내가 저장한 조회 목록을 보여 줘. 내가 고른 쿼리의 기간 조건을 어제로 바꿔 다시 조회해 줘.",
     "displayName": "E-HUB 데이터 조회",
     "desc": "LakeHouse의 E-HUB 쿼리를 작은 실제 조회로 확인하고 새 요청은 다시 조회합니다. 결과를 파일로 저장하며 Python으로 후속 조회 조건을 전달합니다.",
     "workTags": [
@@ -755,6 +767,7 @@
     "distribution": "portable"
   },
   "huashu-presentation": {
+    "usageExample": "첨부한 프로젝트 회고 메모로 Huashu 형식의 발표자료를 만들어 줘. 장별 HTML을 하나씩 넘겨 보게 해 줘.",
     "displayName": "Huashu 기반 HTML 발표자료",
     "desc": "Huashu 방식이나 장별 HTML을 지정한 발표자료를 만듭니다. 장별 파일을 모아 넘겨 보거나 공유 ZIP으로 전달하고 요청하면 PPTX로 변환합니다.",
     "workTags": [
@@ -796,6 +809,7 @@
     "distribution": "portable"
   },
   "fast-anything": {
+    "usageExample": "첨부한 예제 입력으로 이 프로그램의 실행 시간을 재고, 어느 함수에서 시간이 가장 오래 걸리는지 알려 줘.",
     "displayName": "프로그램 병목 측정",
     "desc": "대표 입력으로 프로그램을 실행해 시간이 걸리는 함수를 찾고, 개선을 요청하면 같은 결과와 실행 시간으로 변경 효과를 비교합니다.",
     "workTags": ["실행 속도", "병목 측정", "성능 개선"],
@@ -812,6 +826,7 @@
     "distribution": "portable"
   },
   "workflow-review": {
+    "usageExample": "이번 대화에서 같은 파일을 여러 번 읽거나 같은 오류를 반복한 부분을 찾아 다음 작업에서 줄일 수 있는 방법을 알려 줘.",
     "displayName": "내 업무 방식 점검",
     "desc": "Claude Code에서 현재 대화의 활용 방식과 스킬별 부하를 점검합니다. 반복 오류, 중복 읽기와 큰 응답을 찾아 개선안을 제안하고, 지정한 이전 대화와 비교할 수 있습니다.",
     "workTags": ["업무 방식 점검", "토큰 사용량", "중복 읽기", "반복 업무", "스킬 재사용"],
@@ -829,6 +844,7 @@
     "distribution": "portable"
   },
   "web-api-discovery": {
+    "usageExample": "첨부한 공식 API 안내서를 보고 승인된 월별 통계 자료를 조회하는 Python 코드를 만들어 줘. 기간은 실행할 때 바꿀 수 있게 해 줘.",
     "displayName": "웹 데이터 조회 절차 만들기",
     "desc": "사용이 허용된 웹사이트에서 필요한 데이터 조회 방법을 찾고 재사용할 Python 코드를 만듭니다. 연결된 브라우저의 네트워크 관찰 기능이나 공식 API 문서를 활용합니다.",
     "workTags": [

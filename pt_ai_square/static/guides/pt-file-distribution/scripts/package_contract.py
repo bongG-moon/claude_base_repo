@@ -4,7 +4,7 @@ import re
 from pathlib import PurePosixPath
 
 MANIFEST_NAME = 'ai-square.json'
-FIELDS = {'schemaVersion','packageId','name','desc','platform','type','workTags',
+FIELDS = {'schemaVersion','packageId','name','desc','platform','type','workTags','usageExample',
           'environment','changes','entryPoint','guideFile','requiredFiles','requirements','workflow'}
 
 
@@ -32,6 +32,19 @@ def relative_file(value):
         or ':' in value or value.startswith('/') or any(ord(c)<32 for c in value)
         or any(p in {'','.','..'} for p in value.split('/'))):
         fail('파일 경로는 ZIP 기준 상대 경로로 적으세요. 예: scripts/main.py')
+    return value
+
+
+def normalize_usage_example(value):
+    """An optional, editable plain-text request. Never execute it as a command."""
+    if not isinstance(value, str):
+        fail('AI 사용 예시는 500자 이내의 문자열로 적어 주세요.')
+    value = value.replace('\r\n', '\n').replace('\r', '\n')
+    if any((ord(c) < 32 and c not in '\n\t') or 0xd800 <= ord(c) <= 0xdfff for c in value):
+        fail('AI 사용 예시에 사용할 수 없는 문자가 있습니다.')
+    value = value.strip()
+    if len(value) > 500:
+        fail('AI 사용 예시는 500자 이내로 적어 주세요.')
     return value
 
 
@@ -82,6 +95,8 @@ def read_package(archive):
     if not re.fullmatch(r'[a-z][a-z0-9.-]{2,79}',result['packageId']): fail('packageId는 영문 소문자로 시작하는 3~80자의 소문자·숫자·점·하이픈입니다.')
     if result['platform'] not in {'Claude','ChatGPT','기타'}: fail('platform은 Claude / ChatGPT / 기타 중 선택하세요.')
     if result['type'] not in {'MCP/Tool','Skill','플러그인/하네스'}: fail('type은 MCP/Tool / Skill / 플러그인/하네스 중 선택하세요.')
+    if example := normalize_usage_example(raw.get('usageExample', '')):
+        result['usageExample'] = example
     result['workflow']=normalize_workflow(raw.get('workflow'))
     for key,count,limit in [('workTags',8,30),('requirements',20,200),('requiredFiles',100,240)]:
         values=raw.get(key,[])
@@ -103,4 +118,5 @@ def read_package(archive):
 
 def registration_fields(package):
     return {**{k:package[k] for k in ['name','desc','platform','type','workTags','environment','changes','guide']},
+            **({'usageExample':package['usageExample']} if package.get('usageExample') else {}),
             'workflow':package.get('workflow')}

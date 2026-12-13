@@ -400,6 +400,8 @@ class ActualPackageTests(unittest.TestCase):
                     self.assertEqual(row['file'], row['slug'] + '.zip')
                     self.assertNotIn('Company', manifest['name'])
                     self.assertGreater(len(manifest['workflow']['steps']), 0)
+                    self.assertTrue(0 < len(manifest['usageExample']) <= 500)
+                    self.assertNotEqual(manifest['usageExample'], manifest['desc'])
                     source = json.loads(z.read('PACKAGE_SOURCE.json'))
                     self.assertEqual(source['textNormalization'], 'utf8-crlf-to-lf-except-vendored-originals')
                     for name, original in source['files'].items():

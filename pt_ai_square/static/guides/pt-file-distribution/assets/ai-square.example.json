@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "packageId": "weekly-report",
   "name": "업무 메모로 주간 보고서 작성",
+  "usageExample": "첨부한 이번 주 업무 메모를 업무별로 나눠서 팀 양식에 맞는 주간 보고서 초안을 만들어 줘.",
   "desc": "이번 주에 한 일을 적은 메모를 팀 보고서 양식에 맞춰 정리합니다. 주간 보고서 초안을 만들 때 사용합니다.",
   "platform": "Claude",
   "type": "Skill",

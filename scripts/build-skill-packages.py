@@ -351,6 +351,8 @@ def build(root, standard, stage, metadata_path):
                         requirements=info['requirements'], workTags=info['workTags'], workflow=info['workflow'],
                         environment='Claude Code, 독립 실행 스킬',
                         changes='스킬 이름을 원본 packageId와 설치 이름으로 사용합니다. 작업 지침, 실행 코드와 참고 자료를 함께 포함하며 별도 하네스 설치는 필요하지 않습니다. 개별 사용 환경은 설치 안내를 확인하세요.')
+        if info.get('usageExample'):
+            manifest['usageExample'] = info['usageExample']
         files['ai-square.json'] = encoded(manifest)
         files['PACKAGE_CONTENTS.json'] = encoded({'files': {p: digest(raw) for p, raw in sorted(files.items())}})
         package = stage / 'packages' / slug

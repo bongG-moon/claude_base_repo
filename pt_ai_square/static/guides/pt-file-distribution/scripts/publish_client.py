@@ -161,7 +161,7 @@ def prepare(client, artifact, metadata, plan_path, tool_id=None, new=False):
         if not previous.get('canManage') or previous.get('ownerId') != options['employee']['id']:
             raise ClientError('본인이 등록한 도구만 새 버전을 게시할 수 있습니다.')
         revision = previous['revision']
-    keys = ['name','desc','platform','type','guide','environment','changes','workTags','orgId','categoryId','workflow']
+    keys = ['name','desc','platform','type','guide','environment','changes','workTags','orgId','categoryId','workflow','usageExample']
     values = {k: previous[k] for k in keys if k in previous}
     # A manual MD/URL/command update keeps its flow unless explicitly replaced
     # or cleared. Recognized package metadata describes the new release and
