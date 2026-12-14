@@ -239,7 +239,8 @@ class ReportTests(unittest.TestCase):
             'selection_reason': 'save_failed', 'representative_session': report['sessions'][0]['id'],
             'occurrences': 1}]
         for text in (render_report(report), render_markdown(report)):
-            self.assertIn('상세 FLOW', text)
+            self.assertIn('이 업무를 선정한 근거 1건</summary>', text)
+            self.assertNotIn('자산 중심 업무 FLOW', text)
             self.assertIn('교육신청정리', text)
             self.assertIn('저장 중 오류 관찰', text)
             self.assertIn('저장 성공을 추가', text)
@@ -431,7 +432,7 @@ class ReportTests(unittest.TestCase):
     def test_empty_report_and_old_inventory_are_supported(self):
         for report in ({}, {'assets': [], 'sessions': [], 'coverage': {}, 'summary': {}}):
             page, text = render_report(report), render_markdown(report)
-            self.assertIn('상세 흐름으로 묶을 근거가 부족', page)
+            self.assertIn('업무와 연결된 저장 응답을 찾지 못했습니다', page)
             self.assertIn('상세 흐름으로 묶을 근거가 부족', text)
             self.assertIn('catalog.json', text)
 

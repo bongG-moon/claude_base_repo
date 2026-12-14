@@ -287,7 +287,7 @@ def build_routes(work, row, items, project):
             match = _TERM.match(text)
             term = match[1].strip() if match else ''
             terms.add(term)
-            facts.append((text, [route['ref']], '해당 요청의 정의', term))
+            facts.append((text, [route['ref']], '해당 요청의 정의', term, None))
         topic = ' '.join([work['title']] + [d['condition'] for d in decisions])
         for note in items:
             if note['kind'] != 'personal-knowledge' or project == 'P00' or note['projects'] != [project]:
@@ -295,10 +295,12 @@ def build_routes(work, row, items, project):
             match = _TERM.match(note['text'])
             term = match[1].strip() if match else ''
             if term and term not in terms and _mentions(term, topic):
-                facts.append((note['text'], note['evidence'], '프로젝트 지식 후보 ' + note['id'], term))
-        for text, refs, basis, term in facts[:4]:
+                facts.append((note['text'], note['evidence'], '프로젝트 지식 후보 ' + note['id'], term, note['id']))
+        for text, refs, basis, term, candidate in facts[:4]:
             linked = _related_gate(term, flow)
             flow['knowledge'].append(dict(label='관련 기준', text=text, refs=refs, basis=basis, decision=linked))
+            if candidate:
+                flow['knowledge'][-1]['candidate'] = candidate
         flow['omitted'] += max(0, len(facts)-4)
         if not facts:
             flow['knowledge'].append(dict(label='확인 기준', text=draft['check'], basis='검토 제안', refs=[], decision=''))

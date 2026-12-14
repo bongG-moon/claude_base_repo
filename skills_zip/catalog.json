@@ -301,9 +301,9 @@
       "type": "Skill",
       "legacyAlias": false,
       "installName": "work-context-catalog",
-      "sha256": "c32e836a809744cd06f5cf09ef3f16468c98d2c08b5fbaab0f397a8f582660ac",
-      "size": 5620990,
-      "files": 50
+      "sha256": "67f75a23bdad0fd207803b8b33d6fdc8355c988ec087a079ecb960cbeebd70ae",
+      "size": 5632036,
+      "files": 51
     },
     {
       "slug": "workflow-review",
@@ -395,7 +395,7 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "33aea0956bd3533b04d03e9bb58c2c5f4f307eaa464a484a37ee8e7dd173e6aa",
+    "SHA256SUMS.txt": "f25a92c37aef6333d0aef61f1cb683136476141d545a7fa805915806b80b0f45",
     "asset-factory.zip": "222138b9eb0f67a884cf3d3ab4fec6d7f5eed3f66ceb7025c84f28b6401969dc",
     "datalake-query.zip": "094cc77a96687b586be26c6fed1c46936d1cceb1abf7cfc4f44621b6cb9e8ee2",
     "ehub-query.zip": "02ec8d577977049ddd715739c2eae415efc6b19474a18ef10f4c05681820a5bb",
@@ -416,7 +416,7 @@
     "web-api-discovery.zip": "06666a6c7da16a4fedf29bb95ca3c3f1456af7a9e4b7e14377d5821e8aed9610",
     "web-interface.zip": "d2e1d281b950525e4fb28d4864301f29f99352c8b7baf6e4865660dbd4e0f4fa",
     "website-rebuild.zip": "d55fc3361d19b4771a38d0867a948dd893b1aace3685e91af089f35f23259c63",
-    "work-context-catalog.zip": "c32e836a809744cd06f5cf09ef3f16468c98d2c08b5fbaab0f397a8f582660ac",
+    "work-context-catalog.zip": "67f75a23bdad0fd207803b8b33d6fdc8355c988ec087a079ecb960cbeebd70ae",
     "workflow-review.zip": "d0d3a17876c89070df9abffcb8269ca62002df5405010aafecfff5ef4e4bc6bc",
     "등록_설치_안내.html": "bca1767c57892f0b3163098ffeda0c77be76bb41ef235cbb9f0e116f08b9e584"
   }

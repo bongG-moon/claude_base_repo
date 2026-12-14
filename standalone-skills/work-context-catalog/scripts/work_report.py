@@ -13,6 +13,7 @@ import re
 
 from work_flowchart import FLOW_CSS, flow_html, flow_markdown
 from work_project_flow import project_flows
+from work_project_summary import project_summary
 
 
 KINDS = {'skill': '스킬', 'instruction': '업무 지침', 'memory': '기억',
@@ -484,10 +485,33 @@ def _knowledge_markdown(analysis, sessions):
     return lines
 
 
+def _save_summary(records):
+    names = list(dict.fromkeys(KINDS.get(change.get('kind'), '자료') + ' ‘'
+                               + _text(change.get('target') or event.get('target') or '이름 미확인') + '’'
+                               for _, event, change in records))
+    if not names:
+        return '이전 기록에서 저장 대상의 세부 정보를 찾지 못했습니다.'
+    preview = ', '.join(names[:2]) + (f' 외 {len(names)-2}개' if len(names) > 2 else '')
+    return '저장 요청을 확인한 대상은 ' + preview + '입니다.'
+
+
+def _save_groups(records):
+    """Compress repeated responses without conflating sessions, targets or operations."""
+    groups = {}
+    for sid, event, value in records:
+        target = value.get('target') or event.get('target')
+        # Unknown targets cannot be identified by their common fallback label.
+        key = (sid, value.get('kind'), value.get('operation'), target, None if target else event.get('id'))
+        groups.setdefault(key, []).append(_text(event.get('id')))
+    for (sid, kind, _, target, _), calls in groups.items():
+        yield sid, KINDS.get(kind, '자산'), target or '대상 이름 미수집', calls
+
+
 def _workflow_markdown(flow, assets, sessions, definitions_index=None, actor='Claude Code·Codex'):
     sid_map = {s.get('id'): s for s in sessions}
     inputs, outputs = _input_output(flow)
-    lines = ['## ' + md(_flow_title(flow)), '',
+    records = _asset_evidence(flow)
+    lines = ['## ' + md(_flow_title(flow)), '', md(_save_summary(records)), '',
              '- 업무 ID: ' + md(flow.get('id')),
              '- 자산 상태: 기록 기반 후보 · 업무 담당자 검토 전',
              '- 관찰 묶음: ' + str(flow.get('occurrences', len(flow.get('episodes', []))))
@@ -495,13 +519,12 @@ def _workflow_markdown(flow, assets, sessions, definitions_index=None, actor='Cl
              '- 관찰한 업무 대상: ' + md(flow.get('title')),
              '- 요청된 입력 자료: ' + (' / '.join(md(v) for v in inputs) or '읽기 대상이 명시되지 않아 미확인'),
              '- 요청된 결과물: ' + (' / '.join(md(v) for v in outputs) or '결과물 형태가 명시되지 않아 미확인'),
-             '- 실제 결과물 완성·정확성: 미검증', '', '### 상세 FLOW로 선정한 근거', '']
-    for sid, event, value in _asset_evidence(flow):
-        lines.append('- ' + md(KINDS.get(value.get('kind'), '자산')) + ' 생성·수정 호출의 응답 관찰 · '
-                     + md(value.get('target') or event.get('target') or '대상 이름 미수집')
-                     + ' / 세션 ' + md(sid) + ' / 호출 ' + md(event.get('id')))
+             '- 실제 결과물 완성·정확성: 미검증', '', f'<details><summary>이 업무를 선정한 근거 {len(records)}건</summary>', '']
+    for sid, kind, target, calls in _save_groups(records):
+        lines.append(f'- {md(kind)} {md(target)} / 응답 {len(calls)}회 / 세션 {md(sid)}')
+        lines.extend(['', '  <details><summary>호출 번호</summary>', '', '  ' + ', '.join(map(md, calls)), '', '  </details>', ''])
     lines += ['', '저장 호출의 응답을 관찰한 업무입니다. 현재 파일의 존재·내용이나 저장 성공을 추가 확인한 것은 아닙니다.',
-              '', '### 요청에서 확인한 처리 순서', '']
+              '', '</details>', '', '### 요청에서 확인한 처리 순서', '']
     for i, step in enumerate(_steps(flow), 1):
         lines.append(str(i) + '. ' + md(step.get('target')) + ' — ' + md(step.get('operation'))
                      + ' (요청 근거 ' + md(_text(step.get('request_id'))[:12]) + ')')
@@ -601,12 +624,8 @@ def _map_refs(record, sources, *, markdown=False):
     return ', '.join(refs) or '출처 미확인'
 
 
-def _project_label(pid):
-    return '작업 위치 미확인 또는 혼합' if pid == 'P00' else '프로젝트 ' + _text(pid)
-
-
 def _candidate_kind(candidate):
-    return '개인 기억' if candidate.get('kind') == 'personal-memory' else '업무 지식'
+    return '개인 선호' if candidate.get('kind') == 'personal-memory' else '업무 지식'
 
 
 def _note_index(data, candidates):
@@ -617,7 +636,7 @@ def _note_index(data, candidates):
     audited = {r['input']: _groups(r) for r in data.get('logic', [])}
     for key, note in candidates.items():
         kind = _candidate_kind(note)
-        topic = _text(note.get('topic')).strip() or ('개인 선호' if kind == '개인 기억' else '업무 기준')
+        topic = _text(note.get('topic')).strip() or ('작업 방식' if kind == '개인 선호' else '업무 기준')
         groups.setdefault((kind, topic), []).append((key, note))
         i, j, d = note.get('case_index'), note.get('logic_input'), note.get('decision_id')
         if type(j) is int and isinstance(d, str) and d in audited.get(j, {}):
@@ -659,7 +678,7 @@ def _action_state(action):
 
 def _activities(data):
     known = {(p['id'], w['id']) for p in data.get('projects', []) for w in p['works']}
-    for row in data.get('activities', []):
+    for row in data.get('focus_activities', data.get('activities', [])):
         if _possible(row):
             continue
         links = [(p + ' / ' + w, anchor('map-work', p + '/' + w))
@@ -676,6 +695,13 @@ def _work_counts(work):
 
 ACTION_NOTE = ('같은 요청에서 반복된 동작은 한 번만 셉니다. '
                '응답 확인은 관련 도구가 답했다는 뜻이며 결과물의 완성도나 정확성까지 보장하지 않습니다.')
+
+
+def _activity_scope(data):
+    skipped, short = data.get('activity_filtered', 0), data.get('activity_truncated', 0)
+    return ' '.join(x for x in (
+        f'보조 작업과 중복 단계 등 {skipped}종은 주요 동작에서 제외했습니다.' if skipped else '',
+        f'표시 한도를 넘어 주요 동작 {short}종을 더 표시하지 못했습니다.' if short else '') if x)
 
 
 def _skill_coverage(data):
@@ -733,7 +759,7 @@ def _controls(sop, charts):
 
 def _route_index(data):
     for project in data.get('projects', []):
-        for work in project['works']:
+        for work in project_summary(project)['processes']:
             charts = work.get('flows', [])
             if any(chart.get('decisions') for chart in charts):
                 target = anchor('map-work', _text(project['id']) + '/' + _text(work['id']))
@@ -756,6 +782,32 @@ def _case_origin(case):
         return '세션에서 읽은 업무서 / ' + refs
     version = '기록 속 업무서와 일치' if case['matched'] else '당시 업무서 버전 미확인'
     return f"{'업무 요청 ' + refs if refs else '연결된 요청 미확인'} / {version} / 업무서.md, trace.csv, result.csv"
+
+
+def _matched_case(work, data):
+    """A name alone cannot attach someone else's counts to a project."""
+    refs = {ref for chart in work.get('flows', []) for ref in chart.get('refs', [])
+            if re.fullmatch(r'S\d+:L\d+', ref)}
+    matches = [(i, case) for i, case in enumerate(data.get('cases', []), 1)
+               if case.get('matched') and case.get('title') == work.get('title')
+               and refs.intersection(case.get('requests', []))]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _brief_work(work, case):
+    """Skip redundant diagrams, never independent branches, failures or rules."""
+    charts = work.get('flows', [])
+    if any(c.get('decisions') or c.get('omitted') for c in charts):
+        return False
+    if any(note.get('basis') != '검토 제안' and note.get('candidate') not in work.get('candidates', [])
+           for c in charts for note in c.get('knowledge', [])):
+        return False
+    if not case:
+        return (len(charts) == 1 and len(charts[0].get('steps', [])) == 1
+                and all(action.get('status') == 'requested' for action in work.get('actions', [])))
+    requests = set(case[1].get('requests', []))
+    return (not any(a.get('status') in ('error', 'mixed') for a in work.get('actions', []))
+            and all(chart.get('refs') and set(chart['refs']) <= requests for chart in charts))
 
 
 def _case_html(data, note_links=None):
@@ -876,8 +928,10 @@ def _account_markdown(data, sessions, *, logic_only=False):
         lines += ['- [' + md(name) + '](#' + target + ')' for target, name in routes]
         lines += ['', 'S1은 작업, D1은 판단입니다. 근거 S01:L4는 첫 번째 세션의 4번째 줄입니다.', '']
     activities = list(_activities(data))
+    if activities or _activity_scope(data):
+        lines += ['## 어떤 일을 맡겼나요?', '', ACTION_NOTE, '', _activity_scope(data), '']
     if activities:
-        lines += ['## 어떤 일을 맡겼나요?', '', ACTION_NOTE, '',
+        lines += [
                   '| 구체적인 동작 | 기록 횟수 | 세션 | 프로젝트 | 확인된 범위 | 관련 업무 |',
                   '| --- | ---: | ---: | ---: | --- | --- |']
         for action, links in activities:
@@ -890,14 +944,25 @@ def _account_markdown(data, sessions, *, logic_only=False):
         lines.append('- 여러 프로젝트에서 같은 이름으로 요청한 업무 ' + md(match['title']) + ' / ' +
                      ', '.join('[' + md(p) + '](#' + anchor('map-work', p + '/' + w) + ')' for p, w in match['links']))
     for project in data.get('projects', []):
-        lines += ['### ' + md(_project_label(project['id'])) + ' / 세션 ' + md(project['sessions']) + '개', '']
-        for work in project['works']:
+        view = project_summary(project)
+        lines += ['### ' + md(view['label']) + ' ' + md(view['description']), '',
+                  f"프로세스 {len(view['processes'])}개 / 세션 {md(project['sessions'])}개", '']
+        for row, work in enumerate(view['processes'] + view['other']):
+            if row == len(view['processes']):
+                lines += [f"<details><summary>단순 요청과 미분류 작업 ({len(view['other'])}건)</summary>", '',
+                          '독립적인 절차를 확인하기 어려운 기록입니다. 서로 이어지는 단계로 해석하지 않습니다.', '']
             target = anchor('map-work', _text(project['id']) + '/' + _text(work['id']))
             purpose = (md(work['purpose']) + ' / ') if work.get('purpose') else ''
             lines += ['- <a id="' + target + '"></a>**' + md(work['title']) + '** / ' + purpose + md(_work_counts(work))]
+            if case := _matched_case(work, data):
+                lines.append(f"  - [업무서와 처리 이력](#case-{case[0]}) / {md(case[1]['summary'])}")
             sop, steps, details, remaining = _sop_view(work)
             charts = work.get('flows', [])
-            if sop and charts:
+            brief = _brief_work(work, case)
+            if brief:
+                lines += ['', '<details><summary>전체 회차의 동작과 근거</summary>', '']
+                remaining = work.get('actions', [])
+            elif sop and charts:
                 lines += ['  - **SOP 초안** / 담당자 검토 전']
                 for label, value in _controls(sop, charts):
                     if value:
@@ -925,25 +990,30 @@ def _account_markdown(data, sessions, *, logic_only=False):
                      for key in work.get('candidates', []) if key in candidates]
             if links:
                 lines.append('  - 관련 후보 ' + ', '.join(links))
-            if charts and sop:
+            if brief or (charts and sop):
                 lines += ['', '</details>']
             lines += ['', '  <details><summary>근거와 사용 도구</summary>', '',
                       '  근거 ' + _map_refs(work, sources, markdown=True)]
             if work.get('tools'):
                 lines += ['', '  관찰 도구 ' + ', '.join(md(t) for t in work['tools'])]
-            if work.get('sequence'):
+            if work.get('sequence') and not case:
                 lines += ['', '  대표 요청 순서 ' + ' → '.join(md(step) for step in work['sequence'])]
             lines += ['', '  </details>', '']
-            if not sop:
+            if not sop and not brief:
                 for chart in charts:
                     lines.extend(flow_markdown(chart))
-        lines.append('')
+        if view['other']:
+            lines += ['', '</details>', '']
     if candidates:
         lines += ['### 개인 기억과 업무 지식 후보', '',
                   '저장하려면 이 보고서를 지정하고 “/work-context-catalog 이 보고서의 '
                   + md(next(iter(candidates))) + '을 이 프로젝트에 저장해 줘”처럼 요청하세요.', '']
         groups, destinations, _ = _note_index(data, candidates)
-        for (kind, topic), notes in groups.items():
+        last_kind = None
+        for (kind, topic), notes in sorted(groups.items(), key=lambda pair: pair[0][0]):
+            if last_kind != kind:
+                lines += ['### ' + kind, '']
+                last_kind = kind
             lines += ['#### ' + md(topic), '']
             for key, candidate in notes:
                 category = ' / ' + md(candidate['category']) if candidate.get('category') else ''
@@ -988,9 +1058,9 @@ def render_markdown(report):
                              _account_markdown(report['account_map'], sessions, logic_only=True)).rstrip() + '\n'
         lines.extend(_account_markdown(report['account_map'], sessions))
     elif knowledge is not None:
-        lines += ['업무 지식 후보는 실제 업무에서 확인한 근거로 정리했습니다. 아래의 자산 중심 FLOW에서는 Skill, 기억, 지식을 남긴 업무를 따로 확인할 수 있습니다.', '']
+        lines += ['업무 지식 후보는 실제 업무에서 확인한 근거로 정리했습니다. 아래의 저장 기록 모음에서는 Skill, 기억, 지식을 남긴 업무를 따로 확인할 수 있습니다.', '']
     else:
-        lines += ['전체 세션은 업무 유형으로 분류하고, 스킬·기억·지식 저장 응답이 관찰된 업무만 상세 FLOW로 정리했습니다. '
+        lines += ['전체 세션은 업무 유형으로 분류하고, 스킬이나 메모를 저장한 도구의 응답이 확인된 업무에 저장 근거를 표시했습니다. '
                   '요청과 실행, 도구 응답과 업무 성공을 구분합니다. 개인별 성과나 업무량을 평가하는 문서가 아닙니다.', '']
     lines += [
              '이 Markdown은 사람이 검토·편집하고 여러 업무의 설명을 모으는 자료입니다. '
@@ -1000,8 +1070,8 @@ def render_markdown(report):
         lines.extend(_knowledge_markdown(knowledge, sessions))
     topic_rows, selected = _topic_summary(report)
     lines += ['## 전체 세션의 큰 업무 유형', '',
-              '상세 FLOW 선정 여부와 관계없이 포함한 모든 세션을 분류합니다. 한 세션이 여러 유형에 포함될 수 있으며, 분류 수는 업무량이 아닙니다.', '',
-              '| 업무 유형 후보 | 전체 세션 | 상세 FLOW 연결 | 유형만 분류 |',
+              '저장 여부와 관계없이 모든 세션을 분류합니다. 한 세션이 여러 유형에 포함될 수 있으며, 분류 수는 업무량이 아닙니다.', '',
+              '| 업무 유형 후보 | 전체 세션 | 저장 기록 연결 | 유형만 분류 |',
               '| --- | --- | --- | --- |']
     for topic, counts in topic_rows:
         lines.append('| ' + md(topic) + ' | ' + str(counts['total']) + ' | ' + str(counts['selected'])
@@ -1012,18 +1082,18 @@ def render_markdown(report):
         session_id = session.get('id')
         target = '<a id="' + anchor('session', session_id) + '"></a>' if knowledge is not None or 'account_map' in report else ''
         lines.append('| ' + target + md(session_id) + ' | ' + md(', '.join(normalized_topics(session.get('topics'))))
-                     + ' | ' + ('상세 FLOW 연결' if session.get('id') in selected else '유형만 분류')
+                     + ' | ' + ('저장 기록 연결' if session.get('id') in selected else '유형만 분류')
                      + ' | ' + md(' / '.join(_origins(session))) + ' |')
     lines.append('')
     workflows = analysis.get('workflows', [])
     if not workflows:
-        lines += ['## 자산으로 남긴 업무 FLOW', '', '업무와 연결된 자산 저장 응답을 찾지 못해 상세 흐름으로 묶을 근거가 부족합니다. 저장된 자산이 없다는 뜻은 아닙니다. 발견한 정의와 수집 범위를 확인하세요.', '']
+        lines += ['## 저장 기록이 있는 업무', '', '업무와 연결된 자산 저장 응답을 찾지 못해 상세 흐름으로 묶을 근거가 부족합니다. 저장된 자산이 없다는 뜻은 아닙니다. 발견한 정의와 수집 범위를 확인하세요.', '']
     for flow in workflows:
         lines += _workflow_markdown(flow, assets, sessions, definitions_index, _agent_label(report))
     lines += ['## 보류·제외 후보', '']
     ordinary = [f for f in analysis.get('deferred_work', []) if f.get('selection_reason') == 'no_save_evidence']
     if ordinary:
-        message = ('개는 자산 중심 FLOW의 선정 기준에 해당하지 않습니다. 추가 근거를 찾은 업무는 앞의 업무 지식 후보에 표시합니다.'
+        message = ('개는 저장 기록 모음의 선정 기준에 해당하지 않습니다. 추가 근거를 찾은 업무는 앞의 업무 지식 후보에 표시합니다.'
                    if knowledge is not None else '개: 상세 호출은 생략하고 전체 세션 분류에 포함했습니다.')
         lines.append('- 자산 저장 근거 없는 업무 묶음 ' + str(len(ordinary)) + message)
     for flow in analysis.get('deferred_work', []):
@@ -1268,7 +1338,7 @@ def _domain_html(flow, assets, index=None):
 def _flow_html(flow, assets, index=None, actor='Claude Code·Codex'):
     steps = _steps(flow)
     inputs, outputs = _input_output(flow)
-    badges = '<span class="badge">자산 저장 응답이 관찰된 업무</span>'
+    badges = '<span class="badge">저장 도구 응답 확인</span>'
     if flow.get('failure_mentioned'):
         badges += '<span class="badge caution">오류·실패 언급</span>'
     if flow.get('partial'):
@@ -1289,11 +1359,18 @@ def _flow_html(flow, assets, index=None, actor='Claude Code·Codex'):
                 seen.add(text)
         variants += '</ul></details>'
     tools = ', '.join(_text(k) + ' ' + str(v) + '회' for k, v in flow.get('tools', {}).items()) or '관찰된 호출 없음'
-    evidence = '<div class="note"><strong>상세 FLOW 선정 근거</strong><ul>'
-    for sid, event, value in _asset_evidence(flow):
-        evidence += '<li>' + esc(KINDS.get(value.get('kind'), '자산')) + ' 생성·수정 · ' + esc(value.get('target') or event.get('target') or '대상 이름 미수집') + ' · 응답 관찰 <small>세션 ' + _source_link(sid) + ' / 호출 ' + esc(_text(event.get('id'))[:12]) + '</small></li>'
-    evidence += '</ul><small>호출 응답을 확인한 근거입니다. 현재 파일의 존재·내용이나 저장 성공을 추가 검증한 것은 아닙니다.</small></div>'
-    return '<article class="workflow-card card" id="' + anchor('work', flow.get('id')) + '"><div class="flow-heading"><div><div class="badges">' + badges + '</div><h3>' + esc(_flow_title(flow)) + '</h3><small>업무 ID ' + esc(flow.get('id')) + '</small></div><div class="frequency"><strong>' + str(flow.get('occurrences', 0)) + '</strong><span>관찰 묶음</span></div></div><div class="flow-summary"><div><span>요청된 입력 자료</span><b>' + esc(' / '.join(inputs) or '읽기 대상 미확인') + '</b></div><div><span>요청된 결과물</span><b>' + esc(' / '.join(outputs) or '결과물 형태 미확인') + '</b></div><div><span>결과물 완성·정확성</span><b>실행 결과 미확인</b></div></div><h4 class="flow-label">요청한 업무 흐름</h4><p class="flow-caption">요청에서 확인한 순서입니다. 실제 호출 내역은 아래 ‘실제 한 동작 보기’에서 확인하세요.</p><ol class="workflow-steps" aria-label="' + esc(flow.get('title')) + ' 요청 진행 순서">' + sequence + '</ol>' + evidence + _execution_html(flow, actor) + variants + _domain_html(flow, assets, index) + '<details class="flow-evidence"><summary>출처와 관찰 범위</summary><p>관련 세션: ' + ', '.join(_source_link(s) for s in flow.get('session_ids', [])) + '</p><p>' + '<br>'.join('<code>' + esc(o) + '</code>' for o in _origins(flow)) + '</p><p>이 업무의 요청 구간에서 관찰한 도구 호출 (개별 단계와 직접 연결은 미확인): ' + esc(tools) + '</p><p>실제 호출 상세는 요청 이후 같은 대화의 기록을 연결한 것입니다. 개별 처리 단계에 자동 대응하거나 업무 성공으로 판단하지 않습니다.</p></details></article>'
+    records = _asset_evidence(flow)
+    evidence = (f'<details class="flow-reasons"><summary>이 업무를 선정한 근거 {len(records)}건</summary>'
+                '<p>저장 도구가 응답한 기록입니다. 세션 번호를 누르면 해당 대화의 출처를 확인할 수 있습니다.</p><ul>')
+    for sid, kind, target, calls in _save_groups(records):
+        evidence += (f'<li>{esc(kind)} <b>{esc(target)}</b> / 응답 {len(calls)}회 '
+                     f'<small>세션 {_source_link(sid)}</small><details><summary>호출 번호</summary>'
+                     + ', '.join(esc(call[:12]) for call in calls) + '</details></li>')
+    evidence += '</ul><small>호출 응답을 확인한 근거입니다. 현재 파일의 존재·내용이나 저장 성공을 추가 검증한 것은 아닙니다.</small></details>'
+    if not records:
+        badges = badges.replace('저장 도구 응답 확인', '저장 근거 미확인')
+        evidence = ''
+    return '<article class="workflow-card card" id="' + anchor('work', flow.get('id')) + '"><div class="flow-heading"><div><div class="badges">' + badges + '</div><h3>' + esc(_flow_title(flow)) + '</h3><small>업무 ID ' + esc(flow.get('id')) + '</small></div><div class="frequency"><strong>' + str(flow.get('occurrences', 0)) + '</strong><span>관찰 묶음</span></div></div><p class="save-brief">' + esc(_save_summary(records)) + '</p><div class="flow-summary"><div><span>요청된 입력 자료</span><b>' + esc(' / '.join(inputs) or '읽기 대상 미확인') + '</b></div><div><span>요청된 결과물</span><b>' + esc(' / '.join(outputs) or '결과물 형태 미확인') + '</b></div><div><span>결과물 완성·정확성</span><b>실행 결과 미확인</b></div></div><h4 class="flow-label">요청한 업무 흐름</h4><p class="flow-caption">요청에서 확인한 순서입니다. 실제 호출 내역은 아래 ‘실제 한 동작 보기’에서 확인하세요.</p><ol class="workflow-steps" aria-label="' + esc(flow.get('title')) + ' 요청 진행 순서">' + sequence + '</ol>' + evidence + _execution_html(flow, actor) + variants + _domain_html(flow, assets, index) + '<details class="flow-evidence"><summary>출처와 관찰 범위</summary><p>관련 세션: ' + ', '.join(_source_link(s) for s in flow.get('session_ids', [])) + '</p><p>' + '<br>'.join('<code>' + esc(o) + '</code>' for o in _origins(flow)) + '</p><p>이 업무의 요청 구간에서 관찰한 도구 호출 (개별 단계와 직접 연결은 미확인): ' + esc(tools) + '</p><p>실제 호출 상세는 요청 이후 같은 대화의 기록을 연결한 것입니다. 개별 처리 단계에 자동 대응하거나 업무 성공으로 판단하지 않습니다.</p></details></article>'
 
 
 def _activity_html(activities):
@@ -1364,24 +1441,111 @@ def _route_nav(data):
             '<div class="map-jump">' + ''.join(links[:6]) + '</div>' + rest + '</nav>')
 
 
-def _jump_menu(data, actions):
-    entries = [('account-map', '맨 위', '↑')]
+def _map_panels(panels):
+    """Native fragment links stay usable in local files with scripts blocked.
+
+    A link to any nested piece of evidence selects its panel too. On clients
+    without :has support the same links simply navigate a continuous document.
+    """
+    tabs, body, active = [], [], []
+    for index, (target, label, content) in enumerate(panels):
+        tabs.append(f'<a href="#{target}">{label}</a>')
+        body.append(f'<div class="map-panel slot-{index}">{content}</div>')
+        selector = ('.map-shell:not(:has(>.map-panel:not(.slot-0) :target))' if not index
+                    else f'.map-shell:has(>.slot-{index} :target)')
+        active.append(f'{selector}>.map-jumps a[href="#{target}"]')
+    colors = ','.join(active) + '{background:#5145aa;color:white;box-shadow:0 2px 5px #34289522}'
+    return ('<nav class="map-jumps" aria-label="내 업무 지도 항목">' + ''.join(tabs)
+            + '</nav>' + ''.join(body)), colors
+
+
+def _overview(data, views, actions, sessions, memory, knowledge):
+    process_count = sum(len(v['processes']) for v in views)
+    other_count = sum(len(v['other']) for v in views)
+    projects = data.get('projects', [])
+    project_count = data.get('project_count', sum(p['id'] != 'P00' for p in projects))
+    counts = [('map-work', '업무 프로세스', process_count), ('map-activities', '주요 동작', len(actions)),
+              ('map-preferences', '개인 선호', memory), ('map-notes', '업무 지식', knowledge)]
+    out = ['<div class="map-overview" id="map-summary"><h3>업무 요약</h3>',
+            f'<span>업무가 확인된 프로젝트 {esc(project_count)}개 / 검토한 세션 {len(sessions)}개</span></div>']
+    if _map_note(data):
+        out.append('<p class="map-warning">' + esc(_map_note(data)) + ' <a href="#coverage">범위 확인</a></p>')
+    if projects or memory or knowledge:
+        out.append('<div class="map-metrics">')
+        for target, label, count in counts:
+            enabled = (target == 'map-work' and projects) or (target == 'map-preferences') or count
+            field = f'{label}<b>{count:,}</b>'
+            out.append(f'<a href="#{target}">{field}</a>' if enabled else f'<div>{field}</div>')
+        out.append('</div>')
     if data.get('logic'):
-        entries.append(('decision-index', '판단 근거', '판단'))
-    if data.get('cases'):
-        entries.append(('case-index', '분기별 처리 이력', '이력'))
-    if actions:
-        entries.append(('map-activities', '주요 동작', '동작'))
-    if data.get('projects'):
-        entries.append(('map-work', '업무별 절차', '절차'))
-    if data.get('candidates'):
-        entries.append(('map-notes', '기억과 지식 후보', '지식'))
-    if len(entries) == 1:
-        return ''
-    entries.extend([('coverage', '수집 범위', '범위'), ('download-markdown', 'MD 저장 위치', 'MD')])
-    return '<nav class="map-jumps" aria-label="통합 보고서 바로가기">' + ''.join(
-        f'<a href="#{target}" aria-label="{label}"><span>{label}</span><b>{short}</b></a>'
-        for target, label, short in entries) + '</nav>'
+        from work_rule_audit import decision_summary
+        states = [c['state'] for report in data['logic'] for c in report['checks']]
+        flags = ''.join(f'<em class="status-{state}">{title} {states.count(state)}건</em>'
+                        for state, title in [('different','불일치'), ('unknown','확인 필요')] if state in states)
+        out.append('<a class="map-review" href="#decision-index"><strong>요청과 구현 대조</strong><span>'
+                   + esc(decision_summary(data['logic'])) + flags + '</span><b>근거 보기 →</b></a>')
+    if data.get('cases') or data.get('case_errors'):
+        cases = data.get('cases', [])
+        scope = f'업무 {len(cases)}개'
+        if cases and all('rows' in c for c in cases):
+            scope += (f" / 결과 {sum(c['rows'] for c in cases):,}건 / 판단 {sum(c['decisions'] for c in cases):,}회"
+                      f" / 재처리 {sum(c['retries'] for c in cases):,}회")
+        elif cases:
+            scope += ' / 업무서 기준만 확인'
+        if data.get('case_errors'):
+            scope += f" / 확인 필요 {len(data['case_errors'])}건"
+        out.append('<a class="map-review" href="#case-index"><strong>분기별 처리 이력</strong><span>'
+                   + scope + '</span><b>이력 보기 →</b></a>')
+    if process_count:
+        out.append('<h3>주요 프로세스</h3><div class="process-list">')
+        displayed = 0
+        for project, view in zip(projects, views):
+            for work in view['processes']:
+                target = anchor('map-work', _text(project['id']) + '/' + _text(work['id']))
+                case = _matched_case(work, data)
+                caption = case[1]['summary'] if case else _work_counts(work)
+                out.append(f'<a href="#{target}"><span>{esc(project["id"])}</span>'
+                           f'<strong>{esc(work["title"])}</strong><small>{esc(caption)}</small><b>절차 보기 →</b></a>')
+                displayed += 1
+                if displayed == 5:
+                    break
+            if displayed == 5:
+                break
+        out.append('</div>')
+    if projects:
+        hint = f'단순 요청과 절차가 불분명한 기록 {other_count}건은 프로젝트별로 묶었습니다. ' if other_count else ''
+        out.append(f'<p class="overview-hint">{hint}'
+                   '<a href="#map-work">프로젝트 전체 보기 →</a></p>')
+    elif not memory and not knowledge and not data.get('logic') and 'cases' not in data:
+        out.append('<p>연결할 업무나 기억, 지식 후보가 없습니다. <a href="#coverage">수집 범위 확인</a></p>')
+    return ''.join(out)
+
+
+def _process_line(work, case):
+    """Preview one procedure at a time, without treating branches as sequential steps."""
+    charts = work.get('flows', [])
+    if case or charts:
+        chart = case[1]['flow'] if case else charts[0]
+        steps = [step.get('label', '') for step in chart['steps']]
+        decision_count = len(chart.get('decisions', []))
+    else:
+        steps = [step.get('action', '') for step in work.get('sop', {}).get('steps', [])]
+        decision_count = 0
+    if not steps:
+        return '', ''
+    caption = f'작업 {len(steps)}단계'
+    if decision_count:
+        caption += f' / 판단 {decision_count}개'
+    if case:
+        caption = '업무서 ' + caption
+    elif len(charts) > 1:
+        caption = '첫 사례 / ' + caption
+    tokens = [re.search(r'(조회|수집|정제|전처리|대조|검증|분석|판정|결합|계산|집계|작성|저장|추출|확인|분류|검토|발송)(?:해|하|합|후|$)', s)
+              for s in steps]
+    preview = ''
+    if 2 <= len(tokens) <= 6 and all(tokens):
+        preview = '<span class="step-preview">' + ' → '.join(m[1] for m in tokens) + '</span>'
+    return preview, '<small>' + caption + '</small>'
 
 
 def _work_index(project):
@@ -1397,16 +1561,16 @@ def _work_index(project):
     return '<details class="map-picker" open><summary>업무명으로 바로 이동</summary>' + body + '</details>'
 
 
-def _notes_html(groups, destinations, sources, backlinks):
+def _notes_html(groups, destinations, sources, backlinks, prefix):
     parts = []
     if len(groups) > 1:
         parts.append('<nav class="map-jump note-topics" aria-label="주제별 후보 찾기">')
         for i, ((_, topic), notes) in enumerate(groups.items(), 1):
-            parts.append(f'<a href="#topic-{i}">{esc(topic)} <b>{len(notes)}</b></a>')
+            parts.append(f'<a href="#{prefix}-topic-{i}">{esc(topic)} <b>{len(notes)}</b></a>')
         parts.append('</nav>')
     for i, ((kind, topic), notes) in enumerate(groups.items(), 1):
-        style = 'memory' if kind == '개인 기억' else 'knowledge'
-        parts.append(f'<h4 class="note-group" id="topic-{i}">{esc(topic)} <small>{len(notes)}건</small></h4>')
+        style = 'memory' if kind == '개인 선호' else 'knowledge'
+        parts.append(f'<h4 class="note-group" id="{prefix}-topic-{i}">{esc(topic)} <small>{len(notes)}건</small></h4>')
         parts.append('<ul class="map-notes">')
         for key, candidate in notes:
             parts += ['<li id="', anchor('map-note', key), '" tabindex="-1"><div class="note-heading">',
@@ -1434,35 +1598,54 @@ def _notes_html(groups, destinations, sources, backlinks):
     return ''.join(parts)
 
 
-def _account_html(data, sessions):
-    from work_decision_view import session_links
+def _account_html(data, sessions, knowledge_section, saved, scope):
     sources, candidates, backlinks = _map_index(data, sessions)
     projects = data.get('projects', [])
     memory_count = sum(c.get('kind') == 'personal-memory' for c in candidates.values())
     groups, destinations, note_links = _note_index(data, candidates)
     actions = list(_activities(data)) if projects or candidates else []
-    parts = ['<section class="report-section card account-map" id="account-map"><h2>내 업무 지도</h2>',
-             _jump_menu(data, actions)]
-    if _map_note(data):
-        parts.append('<p class="map-warning">' + esc(_map_note(data)) + ' <a href="#coverage">범위 확인</a></p>')
+    views = [project_summary(p) for p in projects]
+    panels = [('map-summary', '요약', _overview(data, views, actions, sessions, memory_count, len(candidates)-memory_count))]
+    if actions or _activity_scope(data):
+        lead = _activity_html(actions) or '<h3 id="map-activities">주요 동작</h3><p>독립적인 업무 동작을 확인하지 못했습니다.</p>'
+        notes = ' '.join(filter(None, (_activity_scope(data), _skill_coverage(data))))
+        panels.append(('map-activities', '주요 동작', lead + ('<p class="muted">' + esc(notes) + '</p>' if notes else '')))
+    if projects:
+        panels.append(('map-work', '프로젝트별 업무', _projects_html(data, views, sources, candidates)))
     if data.get('logic'):
-        parts.extend(_logic_report(data['logic'], web=True, note_links=note_links))
-    parts.append(_case_html(data, note_links))
-    if not projects and not candidates and ('cases' in data or data.get('logic')):
-        return ''.join(parts) + '</section>'
-    if not projects and not candidates:
-        return ''.join(parts) + '<p>연결할 업무나 기억, 지식 후보가 없습니다. <a href="#coverage">수집 범위 확인</a></p></section>'
-    project_count = data.get('project_count', sum(p['id'] != 'P00' for p in projects))
-    parts += ['<div class="map-meta"><span>프로젝트 <b>', esc(project_count), '</b></span><span>세션 <b>',
-              str(len(sessions)), '</b></span><span>표시한 업무 묶음 <b>', str(sum(len(p['works']) for p in projects)),
-              '</b></span><a href="#map-notes">개인 기억 <b>', str(memory_count),
-              '</b> / 업무 지식 <b>', str(len(candidates) - memory_count), '</b></a></div>',
-              _route_nav(data), _activity_html(actions),
-              '<p class="section-lead">' + esc(_skill_coverage(data)) + '</p>' if _skill_coverage(data) else '',
-              '<h3 id="map-work">프로젝트별 업무 지도</h3>',
-              '<p class="section-lead">S1은 작업, D1은 판단입니다. 번호를 누르면 설명과 그림을 오갈 수 있습니다. '
-              '점선은 돌아갈 단계입니다. 근거 S01:L4는 첫 번째 세션의 4번째 줄입니다. '
-              '절차는 초안이며 실제 수행 여부는 기록에서 확인합니다.</p>']
+        panels.append(('decision-index', '판단 근거', ''.join(_logic_report(data['logic'], web=True, note_links=note_links))))
+    if 'cases' in data and (data['cases'] or data.get('case_errors')):
+        panels.append(('case-index', '처리 이력', _case_html(data, note_links)))
+    for kind, target, lead in (
+            ('개인 선호', 'map-preferences', '보고 순서, 표현 방식처럼 다음 업무에서도 지키길 원하는 개인의 작업 방식입니다.'),
+            ('업무 지식', 'map-notes', '계산식, 판단 조건, 예외처럼 같은 업무를 다시 할 때 필요한 기준입니다.')):
+        subset = {k:v for k,v in groups.items() if k[0] == kind}
+        if not projects and not candidates and not (kind == '업무 지식' and knowledge_section):
+            continue
+        count = sum(map(len, subset.values()))
+        panel = f'<h3 id="{target}">{kind} 후보 {count}건</h3><p class="section-lead">{lead}</p>'
+        if subset:
+            key = next(iter(subset.values()))[0][0]
+            panel += ('<details class="note-help"><summary>후보를 저장하는 방법</summary>'
+                      '<p>후보는 개인 저장소에 자동으로 저장하지 않습니다. 내용을 검토한 뒤 이 보고서를 지정하고 '
+                      f'“/work-context-catalog 이 보고서의 {esc(key)}을 이 프로젝트에 저장해 줘”처럼 요청하세요.</p></details>')
+            panel += _notes_html(subset, destinations, sources, backlinks, target)
+        else:
+            panel += f'<p class="empty-state">이번 기록에서 명확한 {kind} 후보를 찾지 못했습니다.</p>'
+        if kind == '업무 지식':
+            panel += knowledge_section
+        panels.append((target, kind, panel))
+    panels.extend([('saved-work', '저장 기록', saved), ('map-scope', '수집 범위', scope)])
+    return _map_panels(panels)
+
+
+def _projects_html(data, views, sources, candidates):
+    from work_decision_view import session_links
+    projects = data['projects']
+    parts = ['<h3 id="map-work">프로젝트별 업무 지도</h3>',
+             '<p class="section-lead">여러 단계가 이어지거나 판단에 따라 갈리는 업무를 프로세스로 표시합니다. '
+             '제목을 누르면 절차와 순서도가 열립니다. S는 작업, D는 판단, 점선은 돌아갈 단계입니다.</p>',
+             _route_nav(data)]
     if data.get('repeated'):
         parts.append('<details><summary>여러 프로젝트에서 같은 이름으로 요청한 업무</summary>')
         for match in data['repeated']:
@@ -1471,13 +1654,28 @@ def _account_html(data, sessions):
                 parts += ['<a href="#', anchor('map-work', pid + '/' + wid), '">', esc(pid), '</a>']
             parts.append('</p>')
         parts.append('</details>')
-    for i, project in enumerate(projects):
+    for i, (project, view) in enumerate(zip(projects, views)):
         pid = project['id']
+        processes, other = view['processes'], view['other']
         parts += ['<details class="map-project"', ' open' if i == 0 else '', '><summary>',
-                  esc(_project_label(pid)), '　', esc(project['works'][0]['title']) if project['works'] else '',
-                  '<span>업무 ', str(len(project['works'])), '개 / 세션 ',
-                  esc(project['sessions']), '개</span></summary>', _work_index(project), '<ul class="map-tree">']
-        for work in project['works']:
+                  '<strong>', esc(view['label']), '</strong> <span class="project-preview">', esc(view['description']), '</span>',
+                  '<span>프로세스 ', str(len(processes)), '개 / 세션 ', esc(project['sessions']), '개</span></summary>']
+        cases = {w['id']: _matched_case(w, data) for w in processes + other}
+        previews = [_process_line(w, cases[w['id']]) for w in processes]
+        common = previews[0][0] if len(previews) > 1 and len({line[0] for line in previews}) == 1 else ''
+        if common:
+            parts += ['<p class="common-steps">공통 단계 ', common, '</p>']
+        for row, work in enumerate(processes + other):
+            simple = row >= len(processes)
+            if simple and work is other[0]:
+                parts += [f'<details class="map-other"><summary>단순 요청과 미분류 작업 <b>{len(other)}건</b></summary>',
+                          '<p>개별 확인, 정리 요청과 절차가 불분명한 기록을 모았습니다. 각 항목의 근거는 따로 확인할 수 있습니다.</p>',
+                          _work_index(dict(project, works=other))]
+            case = cases[work['id']]
+            parts += ['<details class="process-item"><summary><strong>', esc(work['title']), '</strong>',
+                      '<small>' + esc(work['id']) + '</small>' if simple else
+                      ('' if common else previews[row][0]) + previews[row][1],
+                      '</summary><ul class="map-tree">']
             links = []
             for key in work.get('candidates', []):
                 if key not in candidates:
@@ -1487,18 +1685,23 @@ def _account_html(data, sessions):
                 links.append('<a class="map-ref ' + style + '" href="#' + anchor('map-note', key)
                              + '">' + _candidate_kind(candidate) + ' ' + esc(key) + '</a>')
             target = anchor('map-work', _text(pid) + '/' + _text(work['id']))
-            parts += ['<li id="', target, '" tabindex="-1"><div><strong>', esc(work['title']),
-                      '</strong><small>', esc(work['id']), ' / ', (esc(work['purpose']) + ' / ') if work.get('purpose') else '',
+            parts += ['<li id="', target, '" tabindex="-1"><div><small>',
+                      '' if simple else esc(work['id']) + ' / ', (esc(work['purpose']) + ' / ') if work.get('purpose') else '',
                       esc(_work_counts(work)), '</small>',
+                      (f'<a class="case-shortcut" href="#case-{case[0]}">업무서 순서도와 처리 이력 →'
+                       f'<small>{esc(case[1]["summary"])}</small></a>') if case else '',
                       '<div class="map-tags">' + ''.join(links) + '</div>' if links else '',
                       '<details class="map-evidence"><summary>근거와 사용 도구</summary><small>근거 ',
                       _map_refs(work, sources), '</small>']
             if work.get('tools'):
                 parts += ['<div class="map-tags">', ''.join('<span>' + esc(t) + '</span>' for t in work['tools']), '</div>']
-            if work.get('sequence'):
+            if work.get('sequence') and not case:
                 parts += ['<small>대표 요청 순서 ', ' → '.join(esc(step) for step in work['sequence']), '</small>']
             charts = work.get('flows', [])
-            if charts and work.get('sop'):
+            if _brief_work(work, case):
+                parts += [_actions_html(work, sources, records_only=True), '</details></div>']
+                charts = []
+            elif charts and work.get('sop'):
                 parts += ['<small>전체 회차의 동작과 근거</small>', _actions_html(work, sources, records_only=True),
                           '</details></div><div class="map-sop map-context"><header><strong>SOP 초안</strong>',
                           '<span>담당자 검토 전</span></header><dl>']
@@ -1512,22 +1715,102 @@ def _account_html(data, sessions):
                 decisions = chart['decisions']
                 suffix = ' / 사례 ' + str(index) if len(charts) > 1 else ''
                 refs = _map_refs({'evidence': chart['refs']}, sources) if chart.get('refs') else ''
-                parts += ['<details class="map-diagram"' + (' open' if index == 1 else '') + '>',
-                          '<summary>절차 설명과 업무 순서도' + suffix + '<span>작업 ' + str(len(chart['steps']))
+                parts += ['<details class="map-diagram"' + (' open' if index == 1 and not case and not simple else '') + '>',
+                          '<summary>' + ('요청에서 추린 단계' if case else '절차 설명과 업무 순서도') + suffix + '<span>작업 ' + str(len(chart['steps']))
                           + '개 / 판단 ' + str(len(decisions)) + '개</span></summary>',
                           flow_html(chart, f'{target}-{index}', evidence=session_links(chart, data)),
                           '<small class="map-case-refs">사례 근거 ' + refs + '</small>' if refs else '', '</details>']
-            parts.append('</li>')
-        parts.append('</ul></details>')
-    parts += ['<h3 id="map-notes">개인 기억과 업무 지식 후보</h3>',
-              '<p class="section-lead">실제 적용 여부와 예외를 확인해 주세요. 후보는 개인 저장소에 자동으로 저장하지 않습니다.</p>']
-    if not candidates:
-        parts.append('<p class="muted">명확한 선호나 업무 기준을 찾지 못했습니다.</p>')
-    else:
-        parts += ['<details class="note-help"><summary>후보를 저장하는 방법</summary><p>이 보고서를 지정하고 “/work-context-catalog 이 보고서의 ',
-                  esc(next(iter(candidates))), '을 이 프로젝트에 저장해 줘”처럼 요청하세요.</p></details>',
-                  _notes_html(groups, destinations, sources, backlinks)]
-    return ''.join(parts) + '</section>'
+            parts.append('</li></ul></details>')
+        if other:
+            parts.append('</details>')
+        parts.append('</details>')
+    return ''.join(parts)
+
+
+PANEL_CSS = r"""
+.map-head,.map-overview,.process-item>summary,.map-other>summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.map-head{padding:0 4px 18px}.map-head h1{margin:0;font-size:clamp(25px,3vw,34px)}
+.map-head .download{font-size:14px;padding:6px 14px}
+.map-jumps{display:flex;gap:4px;background:var(--canvas);padding:7px 0 12px;flex-wrap:wrap}
+.map-jumps a{display:flex;justify-content:center;align-items:center;min-height:42px;padding:6px 12px;flex:1 0 auto;
+ font-size:15px;line-height:1.4;text-decoration:none;font-weight:600;border-radius:9px;color:#42445f}
+.map-jumps a:hover,.map-jumps a:focus-visible{background:#e8e6fa;color:#352683}
+.map-shell :is(a,summary):focus-visible{outline:3px solid #6656bb;outline-offset:2px}
+.map-panel{padding:clamp(16px,2.5vw,32px);background:white;border-radius:18px;border:1px solid var(--line);min-width:0}
+.map-panel>h3:first-child,.map-overview h3{margin:0;font-size:21px}
+.map-panel>.report-section{border:none;border-radius:0;box-shadow:none;padding:12px 0}
+.map-panel>.report-section h2{font-size:19px}
+.map-overview span,.overview-hint,.map-other p{font-size:14px;color:#555f78}
+.map-overview{flex-wrap:wrap;gap:4px 14px}
+.map-metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0 24px;background:#f5f5fc;border-radius:12px;padding:14px 0}
+.map-metrics>*{font-size:15px;font-weight:500;color:#494c69;padding:4px 22px;line-height:1.5;text-decoration:none}
+.map-metrics>*+*{border-left:1px solid #d9daee}
+.map-metrics b{display:block;font-size:28px;color:#272344;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.map-metrics a:hover b,.process-list a:hover strong{color:#5541b9;text-decoration:underline}
+.map-review,.process-list a{display:flex;align-items:center;gap:14px;line-height:1.65;text-decoration:none;padding:14px 4px}
+.map-review{border-top:1px solid var(--line)}.map-review strong,.process-list strong{font-size:16px;color:#242845}
+.map-review em{display:inline-block;margin-left:10px;color:var(--ink-state);background:var(--state-bg);padding:2px 9px;font-size:14px;font-style:normal;font-weight:700;border-radius:6px}
+.map-review span{color:#525971;flex:1;font-size:14px}
+.map-review b,.process-list b{margin-left:auto;font-size:14px;font-weight:600}
+.process-list{border-bottom:1px solid var(--line)}.process-list a{border-top:1px solid var(--line)}
+.process-list a>span:first-child{color:#514290;background:#efedff;border-radius:6px;padding:2px 8px;font-weight:600;font-size:14px}
+.map-shell .step-preview{font-size:14px;font-weight:500;color:#41398a;background:#f4f4fe;border-radius:6px;padding:3px 10px}
+.process-item>summary strong{font-size:16px}
+.map-shell .case-shortcut{display:block;color:#463497;font-size:16px;font-weight:700;background:#eeedff;text-decoration:none;margin-top:10px;padding:12px 16px;border-radius:10px}
+.map-shell .case-shortcut small{color:#41416e;font-size:14px}
+.map-shell .case-shortcut:hover{background:#e3e2fb}
+.map-shell .map-tree>li:target{outline-offset:5px}
+.process-list small,.process-item summary small{color:#545b73;font-size:14px}
+.map-shell .map-project{padding:0;border-bottom:1px solid var(--line)}
+.map-project>summary strong{color:#453590;margin-right:8px}
+.map-project[open]>summary .project-preview{display:none}
+.map-project .common-steps{font-size:14px;color:#454867;margin:4px 0 16px;line-height:2}
+.process-item,.map-other{padding:0 16px;border:1px solid var(--line);border-radius:10px;margin:10px 0;background:white}
+.map-other{background:#f7f8fb;border:1px dashed #c7ccda}.map-other>summary{color:#545d79;font-size:15px}
+.process-item>summary,.map-other>summary{padding:13px 0;line-height:1.6}
+.process-item>summary::after,.map-other>summary::after{content:'＋';font-size:17px;color:#52468f}
+.process-item[open]>summary::after,.map-other[open]>summary::after{content:'−'}
+.process-item>summary small,.map-other>summary b{margin-left:auto}
+.process-item>summary:hover,.map-other>summary:hover{color:#453590}
+.process-item>.map-tree{padding-left:0}.process-item>.map-tree>li::before,.process-item>.map-tree>li::after{display:none}
+.process-item .map-tree>li{border:none;padding:8px 0;scroll-margin-top:118px}
+.process-item .map-tree>li>div:only-child{grid-column:1/-1}
+.flow-reasons li details{font-size:14px;overflow-wrap:anywhere;color:var(--muted)}
+.flow-reasons{padding:10px 0}.flow-reasons ul{max-height:22rem;overflow:auto;padding-left:22px}
+@media screen and (min-width:1024px){
+ html:has(.map-jumps){scroll-padding-top:84px;scroll-behavior:auto}
+ .map-jumps{position:sticky;top:0;z-index:6}.map-jumps a{font-size:clamp(14px,1.2vw,16px);padding-inline:7px}
+}
+@media screen and (max-width:1023px){
+ .map-jumps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#ebebf4;padding:4px;border-radius:12px;margin-bottom:12px}
+ .map-jumps a{font-size:14px;padding:5px 1px;letter-spacing:-.03em}
+}
+@media screen and (max-width:700px){
+ .map-metrics{grid-template-columns:1fr 1fr;padding:8px 0}.map-metrics>*{font-size:14px;padding:7px 14px}
+ .map-metrics b{font-size:23px}.map-metrics>:nth-child(3){border:none}
+ .map-review,.process-list a,.process-item>summary{flex-wrap:wrap;gap:4px 9px}
+ .map-review em{display:inline-block;margin-left:10px;color:var(--ink-state);background:var(--state-bg);padding:2px 9px;font-size:14px;font-style:normal;font-weight:700;border-radius:6px}
+.map-review span{order:3;flex-basis:100%}.process-list small{flex-basis:100%}
+ .process-list b{font-size:13px}.process-list .step-preview,.process-item .step-preview{order:4;text-align:center;flex-basis:100%}
+ .map-review em{margin:3px 2px}.map-shell .case-shortcut{padding:8px}
+ .map-head .download{padding:5px 8px;font-size:13px}.map-head{padding-bottom:8px}
+ .process-item>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+ .process-item>summary small{grid-column:1;margin:0}.process-item>summary::after{grid-column:2;grid-row:1}
+ .process-item>summary .step-preview{grid-column:1/-1}
+ .process-list a{display:grid;grid-template-columns:auto 1fr auto}.process-list small{grid-column:1/3}
+ .process-list .step-preview{grid-column:1/-1}
+ .process-item,.map-other{padding:0 10px}.map-other .process-item{padding:0 6px}
+ .map-project>summary span{display:block;margin:4px 0 0}
+}
+@supports selector(:has(:target)){
+ @media screen{
+  .map-shell>.map-panel:not(.slot-0):not(:has(:target)),
+  .map-shell:has(>.map-panel:not(.slot-0) :target)>.slot-0{display:none}
+  .map-panel>:first-child{scroll-margin-top:32px}
+ }
+}
+@media print{.map-head .download,.map-jumps{display:none}.map-panel{padding:10px 0;border:0}.flow-reasons ul{max-height:none}}
+"""
 
 
 MAP_CSS = r"""
@@ -1778,7 +2061,7 @@ def render_report(report, *, markdown_text=None):
     rows = ''.join('<tr class="asset-row" id="' + anchor('asset', a.get('id')) + '"><td><strong>' + esc(a.get('title')) + '</strong><small>' + esc(a.get('description')) + '</small></td><td>' + esc(KINDS.get(a.get('kind'), '참고 문서')) + '</td><td>' + esc(', '.join(a.get('topics', []))) + '</td><td>' + '<br>'.join('<code>' + esc(o) + '</code>' for o in _origins(a)) + '</td></tr>' for a in assets)
     topics, selected = _topic_summary(report)
     topic_rows = ''.join('<tr><td>' + esc(t) + '</td><td>' + str(c['total']) + '</td><td>' + str(c['selected']) + '</td><td>' + str(c['total'] - c['selected']) + '</td></tr>' for t, c in topics)
-    session_rows = ''.join('<tr id="' + anchor('session', s.get('id')) + '"><td>' + esc(_text(s.get('id'))[:12]) + '</td><td>' + esc(', '.join(normalized_topics(s.get('topics')))) + '</td><td>' + ('상세 FLOW 연결' if s.get('id') in selected else '유형만 분류') + '</td><td>' + '<br>'.join(esc(o) for o in _origins(s)) + '</td></tr>' for s in sessions)
+    session_rows = ''.join('<tr id="' + anchor('session', s.get('id')) + '"><td>' + esc(_text(s.get('id'))[:12]) + '</td><td>' + esc(', '.join(normalized_topics(s.get('topics')))) + '</td><td>' + ('저장 기록 연결' if s.get('id') in selected else '유형만 분류') + '</td><td>' + '<br>'.join(esc(o) for o in _origins(s)) + '</td></tr>' for s in sessions)
     roots = ''.join('<div class="root"><b>' + esc(r.get('id')) + '</b><span>' + esc({'project': '프로젝트', 'profile': '개인 AI 설정', 'state': '관리형 상태 저장소', 'import': '검토한 내보내기'}.get(r.get('scope'), r.get('scope'))) + '</span><span>' + esc(r.get('environment')) + '</span></div>' for r in report.get('roots', []))
     warnings = ''.join('<li>' + esc(k) + ' · ' + str(v) + '건</li>' for k, v in coverage.get('warnings', {}).items()) or '<li>명시한 한도 안에서 별도 읽기 경고 없음</li>'
     scan = coverage.get('session_scan', {})
@@ -1789,9 +2072,9 @@ def render_report(report, *, markdown_text=None):
     if knowledge is None:
         hero_lead = '전체 사용 기록은 크게 분류하고, 스킬·기억·지식으로 남기는 작업을 중심으로 자세히 살펴봅니다.'
         guide_title = '두 범위로 나눠 읽는 업무 보고서'
-        guide_order = '전체 유형 → 자산 중심 FLOW → 재사용할 문서'
+        guide_order = '전체 유형 → 저장 기록 모음 → 재사용할 문서'
         guide_first = ('<li><h3><span class="step-number" aria-hidden="true">1</span>전체 업무 유형</h3>'
-                       '<a class="quick-link" href="#sessions">큰 분류 보기</a><p>자산을 저장하지 않은 세션도 업무 유형에 포함합니다. 모든 호출을 상세 FLOW로 펼치지는 않습니다.</p></li>')
+                       '<a class="quick-link" href="#sessions">큰 분류 보기</a><p>자산을 저장하지 않은 세션도 업무 유형에 포함합니다. 저장된 절차가 있는 업무는 따로 표시합니다.</p></li>')
         knowledge_nav, knowledge_count, knowledge_section = '', '', ''
         deferred_intro = '개는 전체 유형 분류에만 포함했습니다. 실패·응답 미확인·여러 업무가 섞인 저장은 아래에 구분합니다.'
         footer = '로컬 생성 · 원본 수정 및 업로드 없음 · 추가 모델 호출 없음 · 재집계 자료: catalog.json'
@@ -1804,26 +2087,16 @@ def render_report(report, *, markdown_text=None):
         knowledge_nav = '<a href="#knowledge">업무 지식 후보와 근거</a>'
         knowledge_count = '<li><strong>업무 지식 후보 ' + str(len(knowledge.get('workflows', []))) + '개</strong></li>'
         knowledge_section = _knowledge_html(knowledge, sessions) if knowledge.get('workflows') else ''
-        deferred_intro = '개는 자산 중심 FLOW에서 제외했습니다. 추가 근거가 있는 업무는 업무 지식 후보에 표시합니다.'
+        deferred_intro = '개는 저장 기록 모음에서 제외했습니다. 추가 근거가 있는 업무는 업무 지식 후보에 표시합니다.'
         footer = '원본 기록을 근거로 만든 검토 자료 / 재집계 자료 catalog.json'
     if report.get('documents_only'):
         footer = '로컬에서 생성한 검토 자료입니다. 업무별 근거와 누락 범위를 확인하세요.'
-    account_section = ''
+    if knowledge is not None and not knowledge_section and 'account_map' not in report:
+        knowledge_section = '<p id="knowledge" class="muted">연결한 업무 지식 후보가 없습니다.</p>'
+    has_map = 'account_map' in report
     heading = '남겨 둔 업무 방식에서 재사용할 흐름 찾기'
-    if 'account_map' in report:
-        account_section = _account_html(report['account_map'], sessions)
-        heading = _agent_label(report) + '에 맡긴 업무'
-        hero_lead = '업무별로 절차 설명과 순서도를 함께 읽고, 어떤 기준으로 다음 작업을 정했는지 확인하세요.'
-        guide_title = '업무별로 기록 읽기'
-        guide_order = '주요 동작과 빈도 → 프로젝트별 근거 → 개인 선호와 업무 기준'
-        guide_first = ('<li><h3><span class="step-number" aria-hidden="true">1</span>업무 동작</h3>'
-                       '<a class="quick-link" href="#account-map">내 업무 지도 보기</a><p>동작별로 관련 업무를 찾고 요청, 응답과 오류를 구분합니다.</p></li>')
-        knowledge_nav = '<a href="#account-map">프로젝트별 업무 지도</a>' + knowledge_nav
-        if report['account_map'].get('logic'):
-            heading = '업무 흐름과 판단 기준'
-            hero_lead = '이전 요청과 현재 파일을 비교했습니다. 실행 이력이 있는 업무는 실제 처리 경로도 함께 확인할 수 있습니다.'
-    page = ['<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; base-uri \'none\'; form-action \'none\'"><title>업무·도메인 자산</title><style>', font_css, CSS, MAP_CSS if account_section else '', FLOW_CSS, '</style></head><body><main>']
-    if account_section:
+    page = ['<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; base-uri \'none\'; form-action \'none\'"><title>', '내 업무 지도' if has_map else '업무와 지식', '</title><style>', font_css, CSS, MAP_CSS if has_map else '', FLOW_CSS, '</style></head><body><main>']
+    if has_map:
         from work_decision_view import REVIEW_CSS
         page.insert(-1, REVIEW_CSS)
     if report.get('logic_only'):
@@ -1843,24 +2116,44 @@ def render_report(report, *, markdown_text=None):
                  markdown, '" download="업무자산.md">대조 결과 Markdown 받기</a>',
                  '<footer>', font_license, '</footer></main></body></html>']
         return ''.join(page)
-    page += ['<header class="hero"><div class="hero-brand"><span class="brand-mark" aria-hidden="true">W</span><span class="eyebrow">WORK CONTEXT · 업무 자산</span></div><h1>', heading, '</h1><p class="lead">', hero_lead, '</p></header>', account_section,
-        '<section class="quick-start" id="report-start" aria-label="집계 결과"><ul class="overview-counts" aria-label="이번 보고서에서 확인한 범위">', knowledge_count, '<li><strong>전체 세션 ', str(len(sessions)), '개</strong></li><li><strong>상세 FLOW ', str(len(analysis.get('workflows', []))), '개</strong></li><li><strong>자산 정의 ', str(counts.get('defined_assets', 0)), '개</strong></li></ul><a id="download-markdown" class="download" href="data:text/markdown;charset=utf-8;base64,', markdown, '" download="업무자산.md">업무 자산 Markdown 받기</a><details><summary>보고서 읽는 방법</summary><div class="quick-heading"><h2>', guide_title, '</h2><p>', guide_order, '</p></div><ol class="quick-steps">',
-        guide_first,
-        '<li><h3><span class="step-number" aria-hidden="true">2</span>자산 중심 업무 FLOW</h3><a class="quick-link" href="#workflows">상세 흐름 보기</a><p>스킬·기억·지식 생성·수정 호출의 응답이 관찰된 업무를 골랐습니다. 하려던 일과 실제 도구 동작도 함께 봅니다.</p><small>스킬 불러오기만으로 선정하지 않습니다.</small></li>',
-        '<li><h3><span class="step-number" aria-hidden="true">3</span>팀의 업무 지식으로 정리</h3><p>다운로드한 문서에서 기준과 예외를 보완하세요.</p></li></ol></details></section>',
-        '<details class="guide-nav"><summary>필요한 내용 바로 찾기</summary><nav aria-label="보고서 목차">', knowledge_nav, '<a href="#sessions">전체 세션의 큰 분류</a><a href="#workflows">자산 중심 업무 FLOW</a><a href="#domain-assets">발견한 스킬·지식·기억</a><a href="#deferred">저장·연결 미확인</a><a href="#coverage">수집 범위</a></nav></details>',
-        knowledge_section,
-        '<section class="report-section card" id="sessions"><h2>전체 세션의 큰 업무 유형</h2><p class="section-lead">상세 FLOW 선정 여부와 관계없이 포함한 모든 세션을 분류합니다. 한 세션에 여러 유형이 있으면 중복 집계하며, 세션 수는 업무량이나 성과가 아닙니다.</p>',
-        _table('전체 세션 업무 유형 표', ['업무 유형 후보', '전체 세션', '상세 FLOW 연결', '유형만 분류'], topic_rows or '<tr><td colspan="4">분류할 세션이 없습니다.</td></tr>'),
+    session_html = ''.join([
+        '<section class="report-section card" id="sessions"><h2>전체 세션의 큰 업무 유형</h2><p class="section-lead">저장 여부와 관계없이 모든 세션을 분류합니다. 한 세션에 여러 유형이 있으면 중복 집계하며, 세션 수는 업무량이나 성과가 아닙니다.</p>',
+        _table('전체 세션 업무 유형 표', ['업무 유형 후보', '전체 세션', '저장 기록 연결', '유형만 분류'], topic_rows or '<tr><td colspan="4">분류할 세션이 없습니다.</td></tr>'),
         '<details><summary>세션별 분류·출처 확인</summary>', _table('세션 관찰 표', ['세션 근거', '업무 유형 후보', '정리 범위', '출처'], session_rows or '<tr><td colspan="4">포함할 세션 근거가 없습니다.</td></tr>'), '</details></section>',
-        ('<p id="knowledge" class="muted">연결한 업무 지식 후보가 없습니다.</p>' if knowledge is not None and not knowledge_section and flows else ''),
-        ('<section class="report-section card" id="workflows"><h2>자산 중심 업무 FLOW</h2><p class="section-lead">스킬·기억·지식 저장 응답을 해당 업무 요청과 연결했습니다. 같은 세션의 무관한 작업은 합치지 않으며, 저장 호출의 응답이 현재 자산의 존재나 정확성을 보증하지는 않습니다.</p>' + flows + '</section>' if flows else
-         '<p id="workflows" class="empty-state">' + ('<span id="knowledge">연결한 업무 지식 후보가 없습니다. </span>' if knowledge is not None and not knowledge_section else '') + '상세 흐름으로 묶을 근거가 부족합니다.</p>'),
-        '<section class="report-section card" id="domain-assets"><h2>발견한 스킬·지식·기억</h2><p>지정 범위에 현재 남아 있는 정의입니다. 생성한 세션을 확인하지 못해도 목록에 남깁니다. 정의가 있다는 이유로 사용 절차나 실행 FLOW를 추측하지 않습니다.</p><p class="table-hint">표 안에서 가로·세로로 스크롤할 수 있습니다. 키보드로는 표를 선택한 뒤 방향키를 사용하세요.</p>',
+    ])
+    saved_html = ''.join([
+        ('<section class="report-section card" id="workflows"><h2>어떤 업무에서 무엇을 남겼나요?</h2><p class="section-lead">요청한 자료와 결과물, 저장 대상과 당시의 처리 순서를 보여 줍니다. 도구 응답만으로 파일이 지금도 남아 있는지 확인할 수는 없습니다.</p>' + flows + '</section>' if flows else
+         '<p id="workflows" class="empty-state">이번 범위에서 업무와 연결된 저장 응답을 찾지 못했습니다.</p>'),
+        '<section class="report-section card" id="domain-assets"><h2>지금 남아 있는 스킬과 메모</h2><p>분석한 폴더에서 찾은 스킬 설명과 업무 지식, 개인 선호입니다. 만든 대화를 찾지 못한 파일도 포함합니다.</p><p class="table-hint">표 안에서 가로·세로로 스크롤할 수 있습니다. 키보드로는 표를 선택한 뒤 방향키를 사용하세요.</p>',
         _table('스킬 지식 기억 출처 표', ['자산', '종류', '분류 후보', '출처'], rows or '<tr><td colspan="4">지정 범위에서 자산을 찾지 못했습니다.</td></tr>'), '</section>',
-        '<section class="report-section card" id="deferred"><h2>저장·연결을 확인하지 못한 기록</h2><p>자산 저장 근거가 없는 업무 묶음 ', str(ordinary_count), deferred_intro, '</p>',
+        '<section class="report-section card" id="deferred"><h2>저장 여부가 불분명한 기록</h2><p>업무 요청과 저장 응답을 연결하지 못한 기록입니다. 저장 근거가 없는 업무 묶음 ', str(ordinary_count), deferred_intro, '</p>',
         _table('보류한 업무 표', ['업무 대상', '보류 이유', '관찰 묶음', '출처'], deferred) if deferred else '<p class="muted">별도의 저장 실패·응답 미확인 묶음은 없습니다.</p>',
         '<p class="muted">자산 생성·수정 호출 ', str(activity.get('observed_changes', 0)), '개 중 업무 연결 미확인 ', str(activity.get('unlinked_changes', 0)), '개. 근거가 부족한 기록으로 상세 절차를 채우지 않습니다.</p><details><summary>일상 대화·단계 근거 부족 후보</summary><ul class="excluded-list">', excluded or '<li>별도 제외 후보 없음</li>', '</ul></details></section>',
-        '<section class="report-section card" id="coverage"><h2>수집 범위와 누락</h2><p>', scope_text, '</p><div class="roots">', roots, '</div><p>', esc(scan_text), '</p><p class="muted">', esc(filters), '</p><ul>', warnings, '</ul><div class="note">지정 폴더와 확인된 현재 사용자 세션 저장소만 관찰했습니다. 옛 기록의 저장 근거가 없으면 상세 FLOW에서 제외되지만 전체 유형 분류에는 남습니다. 공유 전 업무 이름·파일 이름·정의 설명을 검토하세요.</div></section>',
-        '<footer>', footer, '<br>기록의 정의·저장 응답·실제 성공은 서로 다릅니다. 실행 가능한 스킬이나 공식 규정으로 자동 등록하지 않습니다.', font_license, '</footer></main></body></html>']
+    ])
+    coverage_html = ''.join([
+        '<section class="report-section card" id="coverage"><h2>수집 범위와 누락</h2><p>', scope_text, '</p><div class="roots">', roots, '</div><p>', esc(scan_text), '</p><p class="muted">', esc(filters), '</p><ul>', warnings, '</ul><div class="note">지정 폴더와 확인된 현재 사용자 세션 저장소만 관찰했습니다. 저장 근거가 없는 기록도 전체 유형 분류에 포함합니다. 공유 전 업무 이름·파일 이름·정의 설명을 검토하세요.</div></section>',
+    ])
+    if has_map:
+        saved = ('<h3 id="saved-work">다시 쓰려고 저장한 업무 방식</h3>'
+                 '<p class="section-lead">스킬, 개인 선호, 업무 지식을 만들거나 바꾼 기록을 모았습니다. '
+                 '스킬을 사용하기만 한 업무는 프로젝트별 업무에서 확인하세요.</p>' + saved_html)
+        scope = ('<h3 id="map-scope">어떤 기록을 분석했나요?</h3>'
+                 '<p>분석한 대화와 읽지 못한 범위를 먼저 확인하고 세션별 출처를 추적할 수 있습니다.</p>'
+                 + coverage_html + session_html)
+        panels, active_css = _account_html(report['account_map'], sessions, knowledge_section, saved, scope)
+        page.insert(-1, PANEL_CSS + active_css)
+        page += ['<div class="account-map map-shell" id="account-map">',
+                 '<header class="map-head"><h1>내 업무 지도</h1>',
+                 '<a id="download-markdown" class="download" href="data:text/markdown;charset=utf-8;base64,',
+                 markdown, '" download="업무자산.md">Markdown 저장 ↓</a></header>', panels, '</div>']
+    else:
+        page += ['<header class="hero"><div class="hero-brand"><span class="brand-mark" aria-hidden="true">W</span>'
+                 '<span class="eyebrow">WORK CONTEXT</span></div><h1>', heading, '</h1><p class="lead">', hero_lead, '</p></header>',
+            '<section class="quick-start" id="report-start" aria-label="집계 결과"><ul class="overview-counts" aria-label="이번 보고서에서 확인한 범위">', knowledge_count, '<li><strong>전체 세션 ', str(len(sessions)), '개</strong></li><li><strong>저장 기록이 있는 업무 ', str(len(analysis.get('workflows', []))), '개</strong></li><li><strong>자산 정의 ', str(counts.get('defined_assets', 0)), '개</strong></li></ul><a id="download-markdown" class="download" href="data:text/markdown;charset=utf-8;base64,', markdown, '" download="업무자산.md">업무 자산 Markdown 받기</a><details><summary>보고서 읽는 방법</summary><div class="quick-heading"><h2>', guide_title, '</h2><p>', guide_order, '</p></div><ol class="quick-steps">',
+            guide_first,
+            '<li><h3><span class="step-number" aria-hidden="true">2</span>저장 기록이 있는 업무</h3><a class="quick-link" href="#workflows">상세 흐름 보기</a><p>스킬·기억·지식 생성·수정 호출의 응답이 관찰된 업무를 골랐습니다. 하려던 일과 실제 도구 동작도 함께 봅니다.</p><small>스킬 불러오기만으로 선정하지 않습니다.</small></li>',
+            '<li><h3><span class="step-number" aria-hidden="true">3</span>팀의 업무 지식으로 정리</h3><p>다운로드한 문서에서 기준과 예외를 보완하세요.</p></li></ol></details></section>',
+            '<details class="guide-nav"><summary>필요한 내용 바로 찾기</summary><nav aria-label="보고서 목차">', knowledge_nav, '<a href="#sessions">전체 세션의 큰 분류</a><a href="#workflows">저장 기록이 있는 업무</a><a href="#domain-assets">발견한 스킬·지식·기억</a><a href="#deferred">저장·연결 미확인</a><a href="#coverage">수집 범위</a></nav></details>',
+                knowledge_section, session_html, saved_html, coverage_html]
+    page += ['<footer>', footer, '<br>기록의 정의·저장 응답·실제 성공은 서로 다릅니다. 실행 가능한 스킬이나 공식 규정으로 자동 등록하지 않습니다.', font_license, '</footer></main></body></html>']
     return ''.join(page)

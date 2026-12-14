@@ -2,6 +2,7 @@
 
 No raw arguments, command lines, result values or skill bodies are retained.
 """
+from heapq import nsmallest
 import json
 import re
 
@@ -21,6 +22,36 @@ _FILE = re.compile(r'(?i)(?<![^\s,;])(?:[^\s,;]*[/\\][^\s,;]*|[^\s,;]+\.(?:xlsx?
 _CONTROL = re.compile(r'(?:스킬이|스킬로|스킬의|프로젝트 안에서만|\.claude|work-context-catalog|'
                       r'^(?:(?:결과|현재|기본|해당|별도|중간|작업|새) )?(?:폴더|경로|디렉토리|파일명|파일만|스킬|도구|명령|스크립트|설명서|시트)$)', re.I)
 _NAMED_JOB = re.compile(r'^(?:(?:이번|다음|가상|기존)\s+)?((?:[가-힣A-Za-z]{2,10}\s+){1,5})업무를?\s*(?:수행|진행|처리)해')
+_GREETING = re.compile(r'^(?:안녕하세요|고마워요?|감사합니다|수고했어(?:요)?|수고하셨습니다)(?:[,.!~\s]+|$)')
+_RETRY = r'(?:다시(?:\s*한\s*번)?|한\s*번(?:만)?)'
+# Match the entire object of a progress or setup check. A named order, a
+# machine status or an access permission is a business subject in its own right.
+_CHECK = re.compile(
+    r'(?:(?:지금|현재|방금|먼저)\s*)?'
+    r'(?:(?:작업\s*)?(?:상태|진행\s*(?:상황|상태|현황|중인지)|진척도)|'
+    r'(?:(?:프로젝트|작업|현재)\s*)?(?:폴더|디렉토리|파일\s*목록|작업\s*경로)(?:\s*목록)?|'
+    r'(?:파이썬|python|node(?:\.js)?|npm|pip|claude\s*code)\s*(?:버전|설치\s*여부)|'
+    r'(?:사용\s*가능한\s*)?(?:스킬|도구|MCP|플러그인)(?:이|가|의|을|를)?\s*'
+    r'(?:(?:설치|준비|연결|사용\s*가능)\s*(?:상태|여부|됐는지|되었는지|한지)?|사용할\s*수\s*있는지)?|'
+    r'(?:그|위|방금|이전)\s*결과)?(?:을|를|은|는|만)?\s*'
+    rf'(?:좀\s*)?(?:{_RETRY}\s*)?(?:더\s*)?(?:확인|체크|알려)'
+    r'(?:만)?(?:해|하)?\s*(?:줘|주세요|주고|고|부탁해)?', re.I)
+_EXPLAIN_ONLY = re.compile(
+    r'(?:(?:방법|사용법|하는\s*법)(?:을|만)?\s*(?:설명|알려)|설명만\s*해|'
+    r'(?:가능한지|할\s*수\s*있는지)\s*(?:만\s*)?(?:설명|알려))'
+    r'(?:해)?\s*(?:줘|주세요|주고|부탁해)?$')
+_DECLINED = re.compile(
+    r'(?:지(?:도|는)?\s*(?:마(?:세요)?|말(?:고|아(?:\s*(?:줘|주세요))?)?)|'
+    r'안\s*해도\s*(?:돼(?:요)?|되(?:고|요|며|는데)|됩니다)|'
+    r'할\s*필요(?:가|는)?\s*없(?:어(?:요)?|고|습니다))$')
+_BOUNDARY = re.compile(r'(?<=하고)\s+|(?<=하되)\s+|(?<=주고)\s+|(?<=한 뒤)\s+|(?<=한 후)\s+|'
+                       r'(?<=한 다음)\s+|(?<=말고)\s+|(?<=없고)\s+|(?<=되고)\s+|,\s+')
+
+
+def _support_only(segment):
+    segment = ' '.join(segment.split()).rstrip(' .!?。~')
+    return (not segment or _CHECK.fullmatch(segment) or _EXPLAIN_ONLY.search(segment)
+            or _DECLINED.search(segment) or re.fullmatch(r'(?:짧게|간단히|간략히)\s*요약해\s*(?:줘|주세요)', segment))
 
 
 def _catalog_assignment(text):
@@ -53,7 +84,7 @@ def invocation(text):
     return (match[1], text[match.end():].strip()) if match else ('', text)
 
 
-def business_intent(text, skill=''):
+def business_intent(text, skill='', *, context=None):
     """Leave delivery preferences and negated checks out of the task parser."""
     # Keep embedded code out of both the task classifier and the target parser.
     text = _visible_request(re.sub(r'```[\s\S]*?```', ' ', text[:32000]))
@@ -64,15 +95,23 @@ def business_intent(text, skill=''):
     text = re.sub(r'(?<!\w)미확인(?!\w)', '미정', text)
     clauses = re.split(r'(?<=[.!?。])\s+|[\n;]+', text)
     cleaned = []
+    skipped = False
     for clause in clauses:
-        clause = clause.strip()
+        if not clause.strip():
+            continue
+        clause = _GREETING.sub('', clause.strip())
+        # Filter only the affected part of a compound instruction. Retain the
+        # original punctuation and connectors when nothing was excluded.
+        parts = _BOUNDARY.split(clause)
+        remaining = [part for part in parts if not _support_only(part)]
+        if len(remaining) != len(parts):
+            skipped = True
+            if not remaining:
+                continue
+            clause = ' '.join(remaining)
         if re.match(r'^(?:스킬이 (?:작성|생성|계산)|(?:최종 )?(?:답변|응답)은|(?:해당|지정한) 폴더에만|'
                     r'(?:이 |현재 )?프로젝트 안에서만|(?:이 |현재 )?프로젝트의 기록만)', clause):
             continue
-        # Drop a prohibited side effect while retaining the independent request after it.
-        if re.search(r'지(?:도|는)?\s*(?:마|말)', clause):
-            segments = re.split(r'(?<=하고)\s+|(?<=하되)\s+|(?<=해주고)\s+|,\s+|(?<=말고)\s+', clause)
-            clause = ' '.join(s for s in segments if not re.search(r'지(?:도|는)?\s*(?:마|말)', s))
         if re.match(r'^(?:원본은?\s+.*\.(?:xlsx?|csv|md|pptx?|html)|디자인과? (?:분량|나머지)|'
                     r'(?:기본|결과는?|결과만)\s+(?:결과\s+)?(?:파일|폴더|경로|outputs|기본\s+경로)|새 파일\s+\S+[/\\]|'
                     r'(?:가상|예시)\s+.*\d+\s*(?:건|개|명|행|주차)|\d+장\s+분량|'
@@ -86,14 +125,18 @@ def business_intent(text, skill=''):
             continue
         cleaned.append(re.sub(r'브라우저\s*(?:검사|확인).{0,10}(?:생략|제외)\w*', '', clause))
     text = ' '.join(cleaned)
+    if skipped and not text and context is not None:
+        context['assignment'] = 'support'
     if catalog and not re.search(r'설명만|방법만|가능한지|금지|필요\s*없|안\s*해도', text):
         assignment = _catalog_assignment(text)
         if assignment:
+            if context is not None:
+                context['assignment'] = 'catalog'
             return assignment
     return _FILE.sub(' ', text)
 
 
-def requested_actions(skill, text, summary, verbs):
+def requested_actions(skill, text, summary, verbs, *, context=None):
     """Distil the assignment, not the supporting facts attached to a slash request."""
     found = labels(summary, verbs)
     if '판정' in verbs:
@@ -105,6 +148,8 @@ def requested_actions(skill, text, summary, verbs):
     job = _NAMED_JOB.match(text)
     if job and summary['kind'] == 'work' and not _BLOCK.search(job[1]):
         # A named assignment often lists its operations with commas and omits the object.
+        if context is not None:
+            context['assignment'] = 'named'
         name = job[1].strip()
         subject = re.sub(r' (?:검증|분석|작성|집계|점검)$', '', name)
         steps = [name]
@@ -145,6 +190,7 @@ def labels(summary, verbs):
                         r'어제 |오늘 |그제 |이번 |지난 |방금 |이걸 |지금 )+', '', target)
         target = re.sub(r'(?i)(?:\S+\.(?:xlsx?|csv|json|py|md|html|pdf|pptx?)\b|\b[\w-]*\d{5,}[\w-]*\b)', '', target).strip()
         target = ' '.join(target.removesuffix(' 중복 항목').split())
+        target = re.sub(rf'(?:^| ){_RETRY}$', '', target)
         if target in _GENERAL:
             target = subject
         elif target.endswith('별') and subject and len(target.split()) == 1:
@@ -189,6 +235,48 @@ _SCRIPT = {'query.py': {'execute': '데이터 조회', 'run': '데이터 조회'
            'report.py': {'build': 'HTML 보고서 작성'}}
 _MCP = {'query_dataset': '등록 데이터 조회', 'search_metadata': '데이터 항목 검색',
         'read_result': '저장 결과 조회', 'export_csv': 'CSV 내보내기'}
+
+
+# These labels identify how a tool worked, without identifying an assignment.
+_TOOL_STEPS = (set(_CODE_LABELS.values()) | set(_MCP.values())
+               | {label for runner in _SCRIPT.values() for label in runner.values()}
+               | {'갱신 위치 확인', '수식 계산', '기여도 합계 대조', '변경 문구 대조', '지표별 원본 대조',
+                  '담당자와 기한을 포함한 조치표 작성', '회의 결정과 제안 구분', '장별 근거와 시각 자료 구성'})
+_FORMAT = re.compile(r'(?:(?:통합|결과|최종|새|출력|문서|파일|보고서|발표자료|엑셀|HTML|MD|CSV|PDF|PPTX?|XLSX?) )+'
+                     r'(?:작성|저장|내보내기|수정)$', re.I)
+_PREP = re.compile(r'(.+) (?:읽기|조회|전처리|정제|정렬|결합|병합|연결)$')
+_INPUT_FILE = re.compile(r'(.+?) (?:CSV|엑셀|XLSX?|파일) (?:읽기|전처리|중복 제거|정제|정렬)$', re.I)
+_OUTCOME = re.compile(r'(.+?)(?: 보고서)? (?:분석|판정|검증|점검|검토|비교|집계|계산|산출|작성|갱신)$')
+
+
+def is_tool_step(label):
+    """Recognize implementation and format labels when only tool evidence is available."""
+    return label in _TOOL_STEPS or bool(_FORMAT.fullmatch(label))
+
+
+def focus_labels(sources, requested, *, assignment='', sheet_title='', catalog_call=False):
+    """Select before pooling requests so a support step cannot inflate an independent task."""
+    if assignment == 'catalog':
+        return set()
+    recorded = {label for label, (basis, _, _) in sources.items() if basis != 'skill'}
+    if sheet_title in recorded:
+        return {sheet_title}
+    direct = [label for label in requested if label in recorded]
+    if assignment == 'named' and direct:
+        return {direct[0]}
+    if not direct:
+        if catalog_call:
+            return set()
+        # A specific skill argument or observed operation can be the only evidence.
+        # Unnamed query, file and code operations stay in the detailed history.
+        return {label for label in recorded if not is_tool_step(label)}
+    # Keep unrelated subjects and stand-alone requests, including a single lookup.
+    outcomes = {m[1] for label in direct if (m := _OUTCOME.fullmatch(label))}
+    has_outcome = any(_OUTCOME.fullmatch(label) and not _FORMAT.fullmatch(label) for label in direct)
+    concrete = {label for label in direct if not _FORMAT.fullmatch(label)
+                and not (has_outcome and _INPUT_FILE.fullmatch(label))
+                and not ((step := _PREP.fullmatch(label)) and step[1] in outcomes)}
+    return concrete or set(direct)
 
 
 def call_labels(event, payload, clean):
@@ -307,6 +395,10 @@ def title_for(actions, fallback):
             return word
     deliverable = next((w for w in reversed(words) if _OUTPUT.search(w) and w.endswith((' 작성', ' 제작', ' 수정'))), '')
     first = (requested or words)[0].rsplit(' ', 1)[0]
+    if deliverable and _FORMAT.fullmatch(deliverable) and requested:
+        source = _INPUT_FILE.fullmatch(requested[0])
+        if source:
+            first = source[1]
     if deliverable and first not in deliverable and not _OUTPUT.search(first):
         return (first + ' ' + deliverable)[:76]
     if deliverable:
@@ -337,8 +429,13 @@ def add_action(bucket, label, basis, status, source, sid, project):
         data['evidence'].append(source)
 
 
-def action_rows(bucket, *, overview=False):
-    ordered = sorted(bucket.items(), key=lambda a: (a[1]['basis'] == 'skill', -len(a[1]['sessions']), -a[1]['count']))
+def action_rows(bucket, *, overview=False, limit=None):
+    def rank(pair):
+        item = pair[1]
+        return item['basis'] == 'skill', -len(item['sessions']), -item['count']
+
+    ordered = (sorted(bucket.items(), key=rank) if limit is None
+               else nsmallest(limit, bucket.items(), key=rank))
     rows = []
     for label, item in ordered:
         row = dict(label=label, basis=item['basis'], count=item['count'], status=combine(item['states']))

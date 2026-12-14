@@ -4,10 +4,12 @@ import hashlib
 import os
 import re
 
-from work_candidates import extract_candidates
-from work_actions import add_action, action_rows, title_for
+from work_actions import add_action, action_rows, focus_labels, title_for
 from work_skill_hints import SkillHints
 from work_decisions import remember_route, build_routes, representative_sop
+
+_OVERVIEW_LIMIT = 30
+_DETAIL_LIMIT = 24
 
 
 def _key(value):
@@ -68,13 +70,6 @@ class History:
                 or row.get('userType') in ('system', 'agent') or row.get('toolUseResult') is not None
                 or row.get('isVisibleInTranscriptOnly') or row.get('isSidechain'))
 
-    @staticmethod
-    def collect(pending, row, text, event, line, requests):
-        if not History.human(row):
-            return
-        for kind, sentence in extract_candidates(text):
-            pending.append((kind, sentence, event, line, requests[0] if len(requests) == 1 else None))
-
     def accept(self, session, directories, pending, signals):
         for identity, signal in signals.items():
             self.signals[session].setdefault(identity, signal)
@@ -92,7 +87,7 @@ class History:
         sessions = sorted(report['sessions'], key=lambda item: item['id'])
         aliases = {d: f'P{i:02d}' for i, d in enumerate(sorted(
             {next(iter(ds)) for ds in self.projects.values() if len(ds) == 1}), 1)}
-        session_ids, projects, notes, activities = {}, {}, {}, {}
+        session_ids, projects, notes, activities, focus, hints_only = {}, {}, {}, {}, {}, {}
         for i, session in enumerate(sessions, 1):
             sid = f'S{i:02d}'
             key = session['id']
@@ -100,21 +95,19 @@ class History:
             dirs = self.projects[key]
             pid = aliases[next(iter(dirs))] if len(dirs) == 1 else 'P00'
             self.session_projects[sid] = pid
-            project = projects.setdefault(pid, {'id': pid, 'sessions': 0, 'works': {}})
-            project['sessions'] += 1
+            project = projects.setdefault(pid, {'id': pid, 'works': {}})
             works = project['works']
             signals = self.signals.get(key, {})
             resolver = self.resolver(dirs)
 
             def group(title):
                 entry = works.setdefault(title, {'sessions': set(), 'tools': Counter(), 'notes': set(), 'example': (),
-                                                 'sequences': Counter(), 'actions': {}, 'request_count': 0})
+                                                 'sequences': Counter(), 'actions': {}, 'focus': set(), 'request_count': 0})
                 entry['sessions'].add(sid)
                 return entry
 
             by_request = {}
             notes_here = self.notes.get(key, {}).values()
-            note_requests = {n[3] for n in notes_here}
             linked = defaultdict(list)
             for event in session['execution_events']:
                 ids = event['request_ids']
@@ -129,9 +122,6 @@ class History:
             for request, calls in batches:
                 rid = request['id'] if request else None
                 policy = signals.get((rid, 'business', 'policy')) or {}
-                if rid in note_requests and not calls and not policy.get('rules'):
-                    previous = None
-                    continue
                 line, skill, requested = signals.get(rid, (0, '', []))
                 sheet_title = signals.get((rid, 'sheet-title'))
                 if sheet_title:
@@ -152,9 +142,8 @@ class History:
                     sources[label] = (basis, status, source(number))
                 if skill:
                     skills.add(skill)
-                if rid not in note_requests or policy.get('rules'):
-                    for label in requested:
-                        mark(label, 'request', 'requested', line)
+                for label in requested:
+                    mark(label, 'request', 'requested', line)
                 for call in calls:
                     name = call['tool']
                     is_skill = name.lower() == 'skill'
@@ -189,15 +178,37 @@ class History:
                         if any(k.endswith(' ' + suffix) for k in sources):
                             continue
                         mark(label, 'skill', 'possible', snapshot[0] if snapshot else 0)
-                if not sources and not skills:
-                    if not request or request['kind'] != 'work':
-                        previous = None
-                        continue
-                title = sheet_title or title_for(sources, '업무 대상 미확인')
-                # Only an explicit reference joins two turns into one task.
-                if previous and request and request.get('result_reference') == 'prior_result' and not request['explicit_switch']:
+                assignment = signals.get((rid, 'business', 'assignment'))
+                catalog_call = 'work-context-catalog' in skills or any(
+                    c.get('operation') == 'Python 코드 실행' and c.get('target', '').lower() == 'work_catalog.py'
+                    for c in calls)
+                auxiliary = skill == 'work-context-catalog' or assignment in ('catalog', 'support')
+                primary = set() if auxiliary else focus_labels(
+                    sources, requested, sheet_title=sheet_title, assignment=assignment, catalog_call=catalog_call)
+                # Retain observations for audit, but never spend a work slot on a helper,
+                # a skill definition, a note anchor or the report generation itself.
+                for label, (basis, status, ref) in sources.items():
+                    if basis != 'skill':
+                        add_action(activities, label, basis, status, ref, sid, pid)
+                continuation = (previous and request and request.get('result_reference') == 'prior_result'
+                                and not request['explicit_switch'] and not auxiliary and not catalog_call)
+                if not primary and not (continuation and sources):
+                    for label, (basis, status, ref) in sources.items():
+                        if basis == 'skill' and not auxiliary and len(hints_only) < _DETAIL_LIMIT:
+                            add_action(hints_only, label, basis, status, ref, sid, pid)
+                    previous = None
+                    continue
+                if continuation:
                     entry = previous
                 else:
+                    title = sheet_title or title_for(sources, '업무 대상 미확인')
+                    if assignment == 'named' and requested and not sheet_title:
+                        title = requested[0]
+                    elif len(primary) == 1 and not sheet_title and ' 및 ' in title:
+                        # Exporting the same lookup to a file does not rename the lookup.
+                        main = next(iter(primary))
+                        if title.startswith(main + ' 및 ') and title.endswith((' 저장', ' 내보내기')):
+                            title = main
                     entry = group(title)
                 if request:
                     by_request[rid] = entry
@@ -212,17 +223,16 @@ class History:
                 example = tuple(k for k, v in sources.items() if v[0] != 'skill')
                 if request and len(example) > len(entry['example']):
                     entry['example'] = example
-                if request and example:
+                # A supporting turn can extend a real procedure, but the catalog's
+                # own bookkeeping should not generate another workflow.
+                if request and example and (primary or policy or entry['focus']):
                     remember_route(entry, sources, policy, calls, signals, sid, source(line))
+                entry['focus'].update(primary)
                 for label, (basis, status, ref) in sources.items():
                     add_action(entry['actions'], label, basis, status, ref, sid, pid)
-                    if basis != 'skill':
-                        add_action(activities, label, basis, status, ref, sid, pid)
+                    if label in primary:
+                        add_action(focus, label, basis, status, ref, sid, pid)
                 previous = entry
-            fallback = None
-            if not by_request and not linked.get(None):
-                fallback = group('선호와 업무 기준' if notes_here and not session['execution_events']
-                                 else ' / '.join(session['topics'][:2]) or '업무 미분류')
             for kind, text, line, request in notes_here:
                 identity = (kind, text.rstrip(' .!。'), pid if kind == 'personal-knowledge' else '')
                 note = notes.setdefault(identity, {'kind': kind, 'text': text, 'evidence': [],
@@ -231,11 +241,10 @@ class History:
                 note['projects'].add(pid)
                 if len(note['evidence']) < 5:
                     note['evidence'].append(f'{sid}:L{line}')
-                # Show co-occurrence only for one unambiguous task in this session.
-                single = next(iter(by_request.values())) if len(by_request) == 1 and request else None
-                entry = by_request.get(request) or single or fallback or group(
-                    '개인 선호 확인' if kind == 'personal-memory' else '업무 기준 확인')
-                entry['notes'].add(identity)
+                # A session may discuss unrelated rules, even with only one identified job.
+                entry = by_request.get(request)
+                if entry:
+                    entry['notes'].add(identity)
 
         selected, items = {}, []
         omitted = self.dropped
@@ -249,7 +258,10 @@ class History:
                                   status='inactive' if prefix == 'M' else 'draft'))
 
         visible, num = [], 0
-        for project in sorted(projects.values(), key=lambda p: (-p['sessions'], p['id'])):
+        for project in projects.values():
+            project['sessions'] = len({sid for w in project['works'].values() for sid in w['sessions']})
+        active_projects = [p for p in projects.values() if p['works']]
+        for project in sorted(active_projects, key=lambda p: (-p['sessions'], p['id'])):
             rows = []
             ranked = sorted(project['works'].items(), key=lambda p: (not p[1]['tools'], -len(p[1]['sessions']), p[0]))
             for title, row in ranked:
@@ -257,24 +269,31 @@ class History:
                     omitted += 1
                     continue
                 num += 1
-                actions = action_rows(row['actions'])
-                omitted += max(0, len(actions) - 24)
-                for action in actions[:24]:
+                actions = action_rows(row['actions'], limit=_DETAIL_LIMIT)
+                omitted += len(row['actions']) - len(actions)
+                for action in actions:
                     if action['basis'] != 'skill':
-                        links = activities[action['label']]['links']
-                        if len(links) < 6:
-                            links.append([project['id'], f'W{num:02d}'])
+                        label = action['label']
+                        for bucket in ((activities, focus) if label in row['focus'] else (activities,)):
+                            links = bucket[label]['links']
+                            if len(links) < 6:
+                                links.append([project['id'], f'W{num:02d}'])
                 rows.append({'id': f'W{num:02d}', 'title': title, 'sessions': len(row['sessions']),
+                             'has_assignment': bool(row['focus']),
                              'purpose': _purpose(title, row['example'], row.get('procedure')),
-                             'request_count': row['request_count'], 'actions': actions[:24],
+                             'request_count': row['request_count'], 'actions': actions,
                              'sequence': list(row['sequences'].most_common(1)[0][0]) if row['sequences'] else [],
                              'tools': [name for name, _ in row['tools'].most_common(8)],
                              'evidence': sorted(row['sessions'])[:5],
                              'candidates': sorted(selected[n] for n in row['notes'] if n in selected)})
-                draft = representative_sop(rows[-1], row)
+                draft = representative_sop(rows[-1], row) if row['focus'] or row.get('routes') else None
                 if draft:
                     rows[-1]['sop'] = draft
                     rows[-1]['flows'] = build_routes(rows[-1], row, items, project['id'])
+                    # Keep the evidence link even when a verified worksheet replaces the generic diagram.
+                    related = {note['candidate'] for chart in rows[-1]['flows']
+                               for note in chart['knowledge'] if note.get('candidate')}
+                    rows[-1]['candidates'] = sorted(related.union(rows[-1]['candidates']))
             if rows:
                 visible.append(dict(project, works=rows))
         coverage = report['coverage']
@@ -291,8 +310,12 @@ class History:
         repeated = [{'title': title, 'links': links[:6], 'count': len(links)}
                     for title, links in sorted(shared.items(), key=lambda p: (-len(p[1]), p[0]))
                     if len(links) > 1][:6]
-        return {'projects': visible, 'project_count': len(projects) - int('P00' in projects),
-                'repeated': repeated, 'activities': action_rows(activities, overview=True)[:30],
+        return {'projects': visible, 'project_count': sum(p['id'] != 'P00' for p in active_projects),
+                'unassigned_hints': action_rows(hints_only, limit=_DETAIL_LIMIT),
+                'repeated': repeated, 'activities': action_rows(activities, overview=True, limit=_OVERVIEW_LIMIT),
+                'focus_activities': action_rows(focus, overview=True, limit=_OVERVIEW_LIMIT),
+                'activity_filtered': len(activities) - len(focus),
+                'activity_truncated': max(0, len(focus) - _OVERVIEW_LIMIT),
                 'activity_count': len(activities), 'skills_seen': len(self.seen_skills),
                 'skills_described': len(self.described),
                 'candidates': items, 'omitted': omitted, 'partial': partial, 'session_ids': session_ids}

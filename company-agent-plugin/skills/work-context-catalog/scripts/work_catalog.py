@@ -351,6 +351,7 @@ class Collector:
         signals = {}
         if self.history is not None:
             from work_actions import invocation, requested_actions, call_labels, business_intent, receipt_actions
+            from work_candidates import extract_candidates
             from work_skill_hints import embedded_hints
             from work_decisions import action_key, audit_state, read_intent
 
@@ -608,33 +609,52 @@ class Collector:
                         # Capture order while streaming; sorted event hashes do
                         # not encode chronology. Keep normalized labels only.
                         user_ordinal += 1
+                        human_turn = self.history is not None and original_text.strip() == user_text and self.history.human(row)
+                        notes = extract_candidates(user_text) if human_turn else []
                         blocks = re.split(r'(?=별개로|다른 업무로|다른 작업으로)', user_text)
                         for block_index, block in enumerate(b for b in blocks if b.strip()):
                             if pure_greeting(block):
                                 continue
+                            skill, intent = invocation(block) if self.history is not None else ('', block)
+                            if self.history is not None and not skill and re.fullmatch(
+                                    r'\s*(?:응|네|예|알겠어|수고했어|오케이|ok)[\s.!~]*', block, re.I):
+                                continue
+                            if skill in {'compact', 'clear', 'context', 'cost', 'help', 'usage', 'status',
+                                         'model', 'resume', 'mcp'} and not intent:
+                                continue
                             if len(work_requests) >= MAX_REQUESTS:
                                 workflow_partial = True
                                 continue
-                            skill, intent = invocation(block) if self.history is not None else ('', block)
                             policy = None
                             if self.history is not None:
-                                if original_text.strip() == user_text and self.history.human(row):
+                                if human_turn:
                                     intent, policy = read_intent(intent)
-                                intent = business_intent(intent, skill)
+                                    # A preference and an assignment can share one turn. Remove
+                                    # only the complete note, never an attached decision rule.
+                                    if notes and not (policy and policy.get('rules')):
+                                        intent = ' '.join(intent.split())
+                                        for _, sentence in notes:
+                                            intent = intent.replace(sentence, ' ', 1)
+                                context = {}
+                                intent = business_intent(intent, skill, context=context)
                             verbs = [] if self.history is not None else None
                             summary = request_steps(intent, clean, verbs=verbs)
                             summary.update(id=digest(event_id + ':work:' + str(block_index)), ordinal=user_ordinal * 100 + block_index)
                             work_requests.append(sanitize_request(summary, clean))
                             current_requests.append(summary['id'])
                             if self.history is not None:
-                                labels_for_work = requested_actions(skill, intent, summary, verbs)
+                                labels_for_work = requested_actions(skill, intent, summary, verbs, context=context)
+                                if context:
+                                    signals[summary['id'], 'business', 'assignment'] = context['assignment']
                                 if policy:
                                     signals[summary['id'], 'business', 'policy'] = policy
                                     if not labels_for_work and policy['rules']:
                                         labels_for_work = ['조건별 업무 판단']
                                 signals[summary['id']] = (line_number, skill, labels_for_work)
                         if self.history is not None and original_text.strip() == user_text:
-                            self.history.collect(pending_notes, row, user_text, event_id, line_number, current_requests)
+                            for kind, sentence in notes:
+                                pending_notes.append((kind, sentence, event_id, line_number,
+                                                      current_requests[0] if len(current_requests) == 1 else None))
                             if self.case_refs and self.history.human(row) and isinstance(cwd, str):
                                 # Only match paths supplied by the caller. Log text never supplies a file to open.
                                 for folder in self.case_refs:
@@ -1027,6 +1047,7 @@ def write_products(output, catalog_bytes, report):
     if 'account_map' in report:
         details = report['account_map']
         actions = {key: details[key] for key in ('projects', 'activities', 'activity_count', 'skills_seen',
+                   'focus_activities', 'activity_filtered', 'activity_truncated', 'unassigned_hints',
                    'skills_described', 'session_ids', 'partial', 'omitted') if key in details}
         (output / '업무동작.json').write_text(json.dumps(actions, ensure_ascii=False, indent=2), encoding='utf-8')
         review = {'version': 1, 'review_required': True, 'catalog_sha256': digest(catalog_bytes),
@@ -1394,6 +1415,8 @@ def main(argv=None):
             details.update(cases=cases, case_errors=errors, recorded_only=args.recorded_procedures,
                            partial=bool(errors or details['partial']))
         counts = Counter(note['kind'] for note in details['candidates'])
+        from work_project_summary import project_summary
+        views = [project_summary(project) for project in details['projects']]
         history_summary = {'provider': args.provider if automatic else 'explicit',
             'history_status': 'partial' if details['partial'] else 'ready' if details['session_ids'] else 'empty',
             'projects': details['project_count'], 'memory_candidates': counts['personal-memory'],
@@ -1401,9 +1424,12 @@ def main(argv=None):
             'sop_count': sum(bool(work.get('sop')) for project in details['projects'] for work in project['works']),
             'decision_count': sum(len(f['decisions']) for p in details['projects'] for w in p['works'] for f in w.get('flows', [])),
             'activities': details['activity_count'], 'skills_seen': details['skills_seen'],
+            'primary_activity_count': len(details['focus_activities']),
+            'process_count': sum(len(view['processes']) for view in views),
+            'grouped_records': sum(len(view['other']) for view in views),
             'skills_described': details['skills_described'],
             'top_actions': [{k: a[k] for k in ('label', 'count', 'sessions', 'status')}
-                            for a in details['activities'][:5]]}
+                            for a in details.get('focus_activities', details['activities'])[:5]]}
         if args.case:
             history_summary.update(case_status='partial' if errors else 'checked', case_count=len(cases),
                                    case_errors=errors, case_requests=sum(bool(c['requests']) for c in cases),

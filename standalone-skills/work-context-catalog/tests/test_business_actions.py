@@ -52,6 +52,7 @@ class BusinessActivityTests(unittest.TestCase):
         self.output = Path(self.summary['report']).parent
         data = json.loads(Path(self.summary['actions_file']).read_text(encoding='utf8'))
         self.works = [w for p in data['projects'] for w in p['works']]
+        self.hints = data['unassigned_hints']
         return {a['label']: a for a in data['activities']}
 
     def test_chart_with_retry_limit_definition_and_observed_check(self):
@@ -91,7 +92,7 @@ class BusinessActivityTests(unittest.TestCase):
                  '원본은 실행하거나 수정하지 마. 스킬이 작성한 결과는 그대로 두고 경로만 알려줘.')
         acts = self.collect()
         self.assertEqual(set(acts), {'이전 업무 기록 분석', '요청 대비 실제 조건 대조', '업무 절차 시각화'})
-        self.assertEqual(self.works[0]['title'], '업무 절차 정리 및 요청 조건 대조')
+        self.assertEqual((self.works, self.summary['projects'], self.summary['primary_activity_count']), ([], 0, 0))
         self.assertEqual({v['status'] for v in acts.values()}, {'requested'})
 
     def test_distinct_named_tasks_with_same_steps_and_negated_effect(self):
@@ -217,7 +218,9 @@ class BusinessActivityTests(unittest.TestCase):
         body = 'Base directory for this skill: C:/old/.claude/skills/summary\n\n## 납기 지연 분석\nARGUMENTS: 비공개 내용'
         self.log('a', '/summary', {'type':'user','isMeta':True,'message':{'content':body}})
         self.assertEqual(self.collect(), {})
-        self.assertEqual([a['label'] for w in self.works for a in w['actions']], ['납기 지연 분석'])
+        self.assertEqual(self.works, [])
+        self.assertEqual([a['label'] for a in self.hints], ['납기 지연 분석'])
+        self.assertNotIn('비공개', str(self.hints))
         self.assertNotIn('비공개', str(self.works))
 
     def test_returned_skill_body_tied_to_call(self):
@@ -225,7 +228,8 @@ class BusinessActivityTests(unittest.TestCase):
         response['message']['content'][0]['content'] = 'Base directory for this skill: /old/.claude/skills/archived\n## 지급 내역 대조'
         self.log('a', '진행해줘', call('Skill','id',skill='archived'), response)
         self.assertEqual(self.collect(), {})
-        self.assertEqual(self.works[0]['actions'][0]['label'], '지급 내역 대조')
+        self.assertEqual(self.works, [])
+        self.assertEqual(self.hints[0]['label'], '지급 내역 대조')
 
     def test_real_envelope_request_link_sop_and_receipt(self):
         for week in (1, 2):
@@ -265,7 +269,9 @@ class BusinessActivityTests(unittest.TestCase):
         self.log('intro','/summary')
         self.assertEqual(self.collect(), {})
         self.assertEqual(self.summary['sop_count'], 0)
-        self.assertNotIn('sop', self.works[0])
+        self.assertEqual(self.works, [])
+        self.assertTrue(self.hints)
+        self.assertTrue(all(a['status'] == 'possible' for a in self.hints))
 
     def test_post_update_comparison_follows_update_and_is_never_invented(self):
         script = 'python -B "/p/report-refresh/scripts/refresh.py" old.html --changes changes.csv'

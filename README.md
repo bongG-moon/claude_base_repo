@@ -25,7 +25,7 @@
 
 어느 작업 폴더에서나 사용하려면 개인 범위에 설치합니다. 업무 지도를 요청하면 현재 Claude Code 프로필에 남은 대화를 읽고 어떤 자료를 조회하고 집계해 무엇을 작성했는지 정리합니다. 설치한 프로젝트의 `work-context-catalog/outputs` 아래에 회차별로 저장합니다. 개인 설치는 Claude 설정 폴더 기준입니다. `/workflow-review`는 진행 중인 대화가 기본입니다. 점검만으로 개인 기억, 지식이나 스킬을 변경하지 않습니다.
 
-**2026년 12월 13일 배포본**은 [스킬 가이드 HTML](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261213/Claude-Code-Skills-Guide.html)과 [가이드가 포함된 전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261213/individual-skills-1.5.2-20261213.zip)으로 받을 수 있습니다. 전체 ZIP을 풀고 가이드를 열면 독립 스킬 21개와 별도 도구 2개 중 필요한 파일을 선택할 수 있습니다. [변경 사항](docs/releases/individual-skills-20261213.md)과 [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v1.5.2-skills-20261213)도 확인하세요. 기본 하네스는 **1.5.2**를 유지합니다.
+**2026년 12월 14일 배포본**은 [스킬 가이드 HTML](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261214/Claude-Code-Skills-Guide.html)과 [가이드가 포함된 전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261214/individual-skills-1.5.2-20261214.zip)으로 받을 수 있습니다. 전체 ZIP을 풀고 가이드를 열면 독립 스킬 21개와 별도 도구 2개 중 필요한 파일을 선택할 수 있습니다. [변경 사항](docs/releases/individual-skills-20261214.md)과 [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v1.5.2-skills-20261214)도 확인하세요. 기본 하네스는 **1.5.2**를 유지합니다.
 
 ## 기본 하네스와 개별 스킬
 

@@ -332,12 +332,6 @@ main{max-width:1340px;padding:34px clamp(14px,3vw,42px) 60px}
 .account-map .wf-guide small{font-size:13px}
 .account-map .wf-knowledge>div{font-size:14px}
 .account-map .wf-guide .wf-inspect{display:inline-block;color:#4941ab;font-weight:600;padding:4px 0;text-decoration:underline}
-html:has(.map-jumps){scroll-padding-top:60px;scroll-behavior:auto}
-.map-jumps{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:4px;margin:0 -4px 14px;border-bottom:1px solid var(--line);background:#fff;padding:4px 0}
-.map-jumps a{padding:8px 10px;line-height:1.55;font-size:15px;font-weight:600;color:#494391;text-decoration:none;border-radius:6px}
-.map-jumps a:hover,.map-jumps a:focus-visible{color:#272070;background:#efedff;text-decoration:underline}
-.map-jumps a b{display:none}
-.map-jumps a:last-child{margin-left:auto}
 .map-picker,.note-help{padding:6px 0;margin:0 0 14px;border:0;color:var(--accent)}
 .map-picker nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,272px),1fr));gap:4px 8px;margin:10px 0}
 .map-picker a{display:flex;gap:10px;align-items:baseline;padding:7px 12px;border-radius:5px;font-size:14px;text-decoration:none;color:var(--ink);background:#f5f7fb}
@@ -356,8 +350,6 @@ html:has(.map-jumps){scroll-padding-top:60px;scroll-behavior:auto}
 .map-notes .note-source{display:inline-block;font-size:14px;font-weight:600;padding:6px 0}
 .map-back{border-top:1px solid var(--line);padding-top:8px;color:var(--muted)}
 .map-back a{font-size:14px}
-@media(max-width:920px){.map-jumps{gap:0;justify-content:space-between}.map-jumps a{padding:11px clamp(2px,.8vw,10px);font-size:14px}.map-jumps a:last-child{margin-left:0}.map-jumps a span{display:none}.map-jumps a b{display:block;font-weight:600}}
-@media(max-width:340px){.map-jumps a{font-size:13px;padding-inline:1px}}
 #decision-index{scroll-margin:32px}
 #decision-index h3{font-size:19px;display:inline-block;margin:0 14px 8px 0}
 #decision-index h3+p{display:inline-block;color:#465678;margin:0}

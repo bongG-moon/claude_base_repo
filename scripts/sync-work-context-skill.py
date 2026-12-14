@@ -10,7 +10,7 @@ DEST = ROOT / 'company-agent-plugin/skills/work-context-catalog'
 FILES = ('SKILL.md', 'scripts/work_catalog.py', 'scripts/work_process.py', 'scripts/work_execution.py', 'scripts/work_purpose.py', 'scripts/work_asset_evidence.py',
          'scripts/work_evidence.py', 'scripts/work_knowledge.py', 'scripts/work_structure.py',
          'scripts/work_glossary.py', 'scripts/work_report.py', 'scripts/work_account.py', 'scripts/work_candidates.py',
-         'scripts/work_actions.py', 'scripts/work_skill_hints.py', 'scripts/work_sop.py',
+         'scripts/work_actions.py', 'scripts/work_skill_hints.py', 'scripts/work_sop.py', 'scripts/work_project_summary.py',
          'scripts/work_decisions.py', 'scripts/work_conditions.py', 'scripts/work_flowchart.py', 'scripts/work_project_flow.py',
          'scripts/work_procedure.py', 'scripts/work_route_spec.py', 'scripts/work_decision_view.py',
          'scripts/work_rule_python.py', 'scripts/work_rule_excel.py', 'scripts/work_predicate.py',
