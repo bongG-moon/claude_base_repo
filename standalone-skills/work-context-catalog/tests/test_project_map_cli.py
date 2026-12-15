@@ -59,6 +59,61 @@ S1. 수량 확인
         self.data = publish.call_args.args[2]['account_map'] if publish.called else None
         return json.loads(buf.getvalue())
 
+    def default_flags(self):
+        skill = (Path(__file__).resolve().parents[1] / 'SKILL.md').read_text(encoding='utf8')
+        example = skill.split('```bash\n', 1)[1].splitlines()[0]
+        flags = example.split('work_catalog.py"', 1)[1].split()
+        self.assertEqual(flags, ['--past', '--with-map'])
+        return flags
+
+    def test_default_map_from_empty_directory_includes_other_projects(self):
+        self.log(self.logs, self.sid, '출고 실적을 조회하고 보고서를 작성해줘.', self.project)
+        other = self.project.parent / '납기'
+        sid = '76543210-1234-4567-89ab-cdef01234567'
+        self.log(self.logs.parent / _key(other), sid, '납기 지연 건을 조회하고 현황표를 만들어줘.', other)
+        self.project = self.project.parent / '빈 폴더'
+        self.project.mkdir()
+        with patch.object(work_catalog, '_project_cases', side_effect=AssertionError):
+            output = self.run_cli(*self.default_flags())
+        self.assertEqual((output['status'], output['session_scope']), ('created', 'account'))
+        self.assertEqual((output['projects'], output['observed_sessions'], output['linked_inputs']), (2, 2, 0))
+        self.assertTrue(all(Path(output[k]).is_file() for k in ('report', 'markdown')))
+        for key in ('report', 'markdown'):
+            self.assertIn('현재 Claude Code 프로필의 모든 프로젝트', Path(output[key]).read_text(encoding='utf8'))
+
+    def test_default_map_retains_account_scope_and_links_only_local_case(self):
+        self.make_case(self.case)
+        self.log(self.logs, self.sid, self.question + ' 출고/업무서.md를 읽어줘.', self.project)
+        contents = (self.case / '업무서.md').read_text(encoding='utf8')
+        blocks = [('assistant', dict(type='tool_use', name='Read', id='r1',
+                                     input={'file_path': str(self.case / '업무서.md')})),
+                  ('user', dict(type='tool_result', tool_use_id='r1', content=contents))]
+        with (self.logs / (self.sid + '.jsonl')).open('a', encoding='utf8') as log:
+            for role, block in blocks:
+                log.write(json.dumps(dict(type=role, sessionId=self.sid, cwd=str(self.project),
+                                          message=dict(role=role, content=[block]))) + '\n')
+        other = self.project.parent / '납기'
+        other.mkdir()
+        self.make_case(other / '출고')
+        sid = '76543210-1234-4567-89ab-cdef01234567'
+        self.log(self.logs.parent / _key(other), sid, '출고/업무서.md를 읽고 납기 지연을 조회하고 현황표를 만들어줘.', other)
+
+        probe = self.run_cli(*self.default_flags())
+        self.assertTrue(probe['next'].startswith('--past --with-map --from-chat --snapshot '))
+        with patch.object(work_catalog, 'inspect_case', wraps=work_catalog.inspect_case) as inspect:
+            output = self.run_cli(*probe['next'].split())
+        inspect.assert_called_once_with(self.case)
+        self.assertEqual((output['session_scope'], output['projects'], output['observed_sessions']), ('account', 2, 2))
+        self.assertEqual((output['implementation_scope'], output['linked_inputs']), ('current_project_files', 1))
+        self.assertEqual((output['case_versions_matched'], output['trace_rows']), (1, 1))
+        self.assertEqual(self.data['cases'][0]['logic_input'], 1)
+        self.assertTrue(self.data['cases'][0]['user_quotes'])
+        scoped = self.run_cli(*self.run_cli('--project')['next'].split())
+        self.assertEqual((scoped['session_scope'], scoped['projects'], scoped['observed_sessions']), ('project', 1, 1))
+        for key in ('report', 'markdown'):
+            self.assertIn('지정한 프로젝트만', Path(scoped[key]).read_text(encoding='utf8'))
+        self.assertEqual((scoped['case_versions_matched'], scoped['trace_rows']), (1, 1))
+
     def test_short_project_path_and_local_receipt(self):
         log = self.logs/(self.sid+'.jsonl')
         with log.open('a', encoding='utf8') as f:

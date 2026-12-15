@@ -66,8 +66,9 @@ class AccountMapReportTests(unittest.TestCase):
     def test_bidirectional_links_and_resolved_sources(self):
         report = fixture()
         page = render_report(report)
-        self.assertIn('<details class="map-project" open>', page)
-        self.assertIn('<details class="map-project">', page)
+        self.assertNotIn('<details class="map-project"', page)
+        self.assertEqual(page.count('<details class="map-other">'), 1)
+        self.assertEqual(page.count('class="one-off-project"'), 2)
         self.assertLess(page.index('id="account-map"'), page.index('id="sessions"'))
         self.assertIn('href="#session-' + 'a' * 64 + '">S01:L8</a>', page)
         self.assertNotIn('href="#session-' + 'b' * 64, page)

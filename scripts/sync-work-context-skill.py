@@ -15,7 +15,7 @@ FILES = ('SKILL.md', 'scripts/work_catalog.py', 'scripts/work_process.py', 'scri
          'scripts/work_procedure.py', 'scripts/work_route_spec.py', 'scripts/work_decision_view.py',
          'scripts/work_rule_python.py', 'scripts/work_rule_excel.py', 'scripts/work_predicate.py',
          'scripts/work_rule_audit.py', 'scripts/work_request.py', 'scripts/work_request_history.py', 'scripts/work_history_links.py', 'references/logic.md',
-         'references/collection.md', 'references/knowledge-analysis.md', 'scripts/review_notes.py',
+         'references/collection.md', 'references/knowledge-analysis.md', 'references/beginner-guide.html', 'scripts/review_notes.py',
          'references/notes.md', 'references/note-format.md', 'references/knowledge-format.md', 'references/review.md',
          'assets/NotoSansKR-Variable.woff', 'assets/OFL.txt', 'assets/SOURCE.json')
 

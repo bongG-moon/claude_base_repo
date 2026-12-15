@@ -11,6 +11,50 @@ from work_decisions import remember_route, build_routes, representative_sop
 _OVERVIEW_LIMIT = 30
 _DETAIL_LIMIT = 24
 
+# Only repeat a type the user named. A document type is not a work assignment.
+_DOCUMENT = r'보고서|리포트|발표자료|슬라이드|회의록|이메일|메일|대시보드|기획서|제안서|PPTX?|답변'
+_PREFIX = re.compile(r'^(?:(?:앞으로|다음부터|기본적으로|매번|항상|언제나)(?:는|도)?[,\s]+)+')
+_SUBJECT_END = (r'(?:은|는|을|를|에서?(?:는)?|의|마다|로|으로|별로|'
+                r'(?:할\s*때|할\s*경우|\s+시)(?:에는|에|는|마다)?)(?:\s|$)')
+_SCOPE = re.compile(r'(?<!\w)(' + _DOCUMENT + r'|(?:데이터|자료|코드|문서|보고서|회의록|발표자료|SQL|HTML|PPTX?)'
+                    r'\s+(?:작성|조회|집계|분석|검토|검증))' + _SUBJECT_END, re.I)
+_PREVIOUS = re.compile(r'^(?:이|그|해당|직전|방금(?:\s+작성한)?)\s+(' + _DOCUMENT
+                       + r'|업무|작업|결과물?|산출물)' + _SUBJECT_END, re.I)
+_NAMED = re.compile(r'^((?:[\w-]{1,18} ){1,5}?[\w-]{1,18}?)' + _SUBJECT_END)
+
+
+def _preference_context(text, request, ordered, assigned):
+    """A separate preference needs either a specific subject or an explicit turn reference."""
+    if not request or re.search(r'다른 (?:업무|작업)|말고|대신|별개로|아니라', text):
+        return None, ''
+    text = _PREFIX.sub('', text)
+    current = [r['ordinal'] for r in ordered if r['id'] == request]
+    if len(current) != 1:
+        return None, ''
+    # The collector assigns 100 ordinals per human turn. A skipped command or
+    # split assignment must not silently change what "this report" refers to.
+    turn = current[0] // 100
+    if previous := _PREVIOUS.match(text):
+        prior = [r for r in ordered if r['ordinal'] // 100 == turn - 1]
+        if len(prior) != 1:
+            return None, ''
+        entry = assigned.get(prior[0]['id'])
+        noun = previous[1]
+        if entry and (noun in ('업무', '작업', '결과', '결과물', '산출물')
+                      or noun.casefold() in entry['title'].casefold().split()):
+            return entry, '직전 업무 지칭'
+    elif named := _NAMED.match(text):
+        matches = {}
+        for r in ordered:
+            if r['ordinal'] // 100 >= turn:
+                break
+            entry = assigned.get(r['id'])
+            if entry and named[1] in (entry['title'], entry['title'].rpartition(' ')[0]):
+                matches[entry['title']] = entry
+        if len(matches) == 1:
+            return next(iter(matches.values())), '업무명 명시'
+    return None, ''
+
 
 def _key(value):
     return hashlib.sha256(value.encode('utf-8', 'replace')).hexdigest()
@@ -101,7 +145,7 @@ class History:
             resolver = self.resolver(dirs)
 
             def group(title):
-                entry = works.setdefault(title, {'sessions': set(), 'tools': Counter(), 'notes': set(), 'example': (),
+                entry = works.setdefault(title, {'title': title, 'sessions': set(), 'tools': Counter(), 'notes': set(), 'example': (),
                                                  'sequences': Counter(), 'actions': {}, 'focus': set(), 'request_count': 0})
                 entry['sessions'].add(sid)
                 return entry
@@ -117,7 +161,8 @@ class History:
                     # Unlinked calls never borrow the nearest user request.
                     linked[None].append(event)
             previous = None
-            batches = [(r, linked[r['id']]) for r in sorted(session['work_requests'], key=lambda r: r['ordinal'])]
+            ordered = sorted(session['work_requests'], key=lambda r: r['ordinal'])
+            batches = [(r, linked[r['id']]) for r in ordered]
             batches.extend((None, [call]) for call in linked[None])
             for request, calls in batches:
                 rid = request['id'] if request else None
@@ -243,6 +288,16 @@ class History:
                     note['evidence'].append(f'{sid}:L{line}')
                 # A session may discuss unrelated rules, even with only one identified job.
                 entry = by_request.get(request)
+                if kind == 'personal-memory':
+                    if scope := _SCOPE.search(text):
+                        note['preference_scope'] = scope[1]
+                    basis = '같은 요청'
+                    if not entry and pid != 'P00':
+                        entry, basis = _preference_context(text, request, ordered, by_request)
+                    if entry:
+                        links = entry.setdefault('preference_basis', {})
+                        if basis == '같은 요청' or identity not in links:
+                            links[identity] = basis
                 if entry:
                     entry['notes'].add(identity)
 
@@ -286,6 +341,9 @@ class History:
                              'tools': [name for name, _ in row['tools'].most_common(8)],
                              'evidence': sorted(row['sessions'])[:5],
                              'candidates': sorted(selected[n] for n in row['notes'] if n in selected)})
+                if row.get('preference_basis'):
+                    rows[-1]['preference_basis'] = {selected[n]: basis for n, basis in row['preference_basis'].items()
+                                                    if n in selected}
                 draft = representative_sop(rows[-1], row) if row['focus'] or row.get('routes') else None
                 if draft:
                     rows[-1]['sop'] = draft

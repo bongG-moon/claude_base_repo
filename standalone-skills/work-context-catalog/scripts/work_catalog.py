@@ -148,6 +148,7 @@ class Collector:
         self.project_log_root = None
         self.history_prefixes = {}
         self.case_refs = {}
+        self.discover_cases = False
         self.case_quotes = {}
         self.capture_sheets = False
         self.sheets = {}
@@ -346,6 +347,13 @@ class Collector:
         directories, pending_notes = set(), []
         mentioned = {}
         quotes = {}
+        # The map can cover every project. Only the matching local project log
+        # can trigger a directory scan or provide evidence for its case files.
+        if prefix and self.discover_cases:
+            self.case_refs = {folder: {} for folder in _project_cases(Path.cwd(), self)}
+            self.discover_cases = False
+            self.capture_sheets = bool(self.case_refs)
+        capture_sheets = self.capture_sheets and (self.project_log_root is None or bool(prefix))
         readings, sheets = {}, {}
         scope_dirs = set()
         signals = {}
@@ -363,7 +371,7 @@ class Collector:
                     signals.setdefault((key, name), (line_number, name, hints))
 
             def business_call(event, payload):
-                if self.capture_sheets and event['tool'].lower() == 'read' and isinstance(payload, dict):
+                if capture_sheets and event['tool'].lower() == 'read' and isinstance(payload, dict):
                     raw = payload.get('file_path')
                     if (isinstance(raw, str) and len(raw) <= 1024 and len(event['request_ids']) == 1
                             and re.search(r'(^|[/\\])업무서\.md$', raw, re.I)):
@@ -452,7 +460,7 @@ class Collector:
                 if row.get('type') in ('session_meta', 'turn_context') and isinstance(row.get('payload'), dict):
                     cwd = row['payload'].get('cwd', cwd)
                 if cwd:
-                    if self.capture_sheets and isinstance(cwd, str) and len(scope_dirs) < 3:
+                    if capture_sheets and isinstance(cwd, str) and len(scope_dirs) < 3:
                         scope_dirs.add(Path(cwd))
                     if self.history is not None and len(directories) < 2:
                         directory = self.history.directory(cwd)
@@ -655,7 +663,7 @@ class Collector:
                             for kind, sentence in notes:
                                 pending_notes.append((kind, sentence, event_id, line_number,
                                                       current_requests[0] if len(current_requests) == 1 else None))
-                            if self.case_refs and self.history.human(row) and isinstance(cwd, str):
+                            if capture_sheets and self.case_refs and self.history.human(row) and isinstance(cwd, str):
                                 # Only match paths supplied by the caller. Log text never supplies a file to open.
                                 for folder in self.case_refs:
                                     if folder.parent == Path(cwd) and re.search(
@@ -711,7 +719,7 @@ class Collector:
             self.history_prefixes[prefix] = key
         if self.history is not None:
             if not partial[0]:
-                if self.capture_sheets and not self.case_refs and len(scope_dirs) == 2:
+                if capture_sheets and not self.case_refs and len(scope_dirs) == 2:
                     for _, folder, _, _ in sheets.values():
                         if scope_dirs == {folder.parent, folder}:
                             directories = {self.history.directory(str(folder.parent))}
@@ -1183,8 +1191,8 @@ def main(argv=None):
     mode.add_argument('--from-chat', action='store_true', help='현재 모델이 해석한 사용자 조건을 표준입력에서 읽어 대조')
     parser.add_argument('--recent', action='store_true', help='현재 프로젝트의 최근 사용자 요청을 근거로 사용')
     parser.add_argument('--past', action='store_true', help='현재 프로젝트의 이전 요청과 당시 참조한 Python, XLSX를 함께 찾기')
-    parser.add_argument('--project', action='store_true', help='현재 프로젝트의 통합 업무 지도와 조건 대조')
-    parser.add_argument('--with-map', action='store_true', help='이전 요청 대조와 기본 업무 지도를 같은 문서에 저장')
+    parser.add_argument('--project', action='store_true', help='현재 프로젝트로 범위를 지정한 경우에만 이 프로젝트의 기록과 파일을 분석')
+    parser.add_argument('--with-map', action='store_true', help='--past와 함께 현재 프로젝트 파일 대조와 전체 Claude Code 기록 지도를 한 문서에 저장')
     parser.add_argument('--snapshot', help='이전 요청과 파일을 같은 입력에 연결하는 확인값')
     parser.add_argument('--request-session', help='현재 프로젝트 내 특정 세션의 사용자 요청만 확인')
     parser.add_argument('--pick', action='append', default=[], help='여러 파일 중 선택. 입력번호:파일명')
@@ -1201,7 +1209,7 @@ def main(argv=None):
     parser.set_defaults(include_sessions=True)
     parser.add_argument('--no-auto-sessions', action='store_true', help='지정한 폴더만 사용; 알려진 프로필도 자동 발견하지 않음')
     parser.add_argument('--session-scope', choices=('account', 'project'),
-                        help='project는 지정한 프로젝트의 세션만 포함합니다. --past --with-map에서는 현재 폴더를 사용합니다.')
+                        help='기본 account는 현재 프로필 전체입니다. project는 지정한 프로젝트의 세션만 포함합니다.')
     parser.add_argument('--modified-since', type=datetime.fromisoformat, help='지정 날짜 이후 수정된 세션 파일만 열기 (로컬 날짜 YYYY-MM-DD)')
     for option, key in (('files', 'session_files'), ('bytes', 'session_bytes'), ('line-bytes', 'line_bytes'),
                         ('events', 'session_events'), ('entries', 'session_entries')):
@@ -1220,7 +1228,8 @@ def main(argv=None):
         args.past, args.with_map, args.session_scope = True, True, 'project'
     args.session_scope = args.session_scope or 'account'
     chat_configs, past_warnings = None, []
-    project_map = args.past and args.with_map and args.session_scope == 'project'
+    integrated_map = args.past and args.with_map
+    project_map = integrated_map and args.session_scope == 'project'
     if (args.with_map or args.snapshot) and not args.past:
         parser.error('--with-map과 --snapshot은 --past에서만 사용하세요.')
     if args.past:
@@ -1230,7 +1239,7 @@ def main(argv=None):
                 or args.recorded_procedures or args.modified_since or args.provider != 'claude'
                 or (not project_map and (args.case or args.session_scope == 'project'))
                 or bool(args.snapshot) != args.from_chat):
-            parser.error('--past는 현재 프로젝트 기록 전용입니다. 대조 시 --from-chat과 --snapshot을 함께 사용하세요.')
+            parser.error('--past의 파일 대조는 현재 프로젝트에 한정합니다. 전체 업무 지도는 --past --with-map, 현재 프로젝트만 분석할 때는 --project를 사용하세요. 대조 시 --from-chat과 --snapshot을 함께 사용하세요.')
         if project_map:
             args.root = [Path.cwd()]
             # The optional case paths are echoed back in a shell command. Keep them
@@ -1318,13 +1327,12 @@ def main(argv=None):
                           session_scope=args.session_scope, since=args.modified_since.timestamp() if args.modified_since else None,
                           history=make_map)
     if make_map:
-        if args.past and args.with_map:
+        if integrated_map:
             from work_request_history import _key
             profile = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
             collector.project_log_root = profile / 'projects' / _key(Path.cwd())
-        if project_map and not args.case:
-            collector.case_refs = {folder:{} for folder in _project_cases(Path.cwd(), collector)}
-        collector.capture_sheets = bool(collector.case_refs or args.case or args.recorded_procedures)
+            collector.discover_cases = not args.case
+        collector.capture_sheets = bool(args.case or args.recorded_procedures)
         for case in args.case:
             folder = Path(case).absolute()
             if folder in collector.case_refs:
@@ -1361,10 +1369,10 @@ def main(argv=None):
     if make_map:
         details = result['account_map'] = collector.history.build(result)
         aliases = {key: sid for sid, key in details['session_ids'].items()}
-        if args.past and args.with_map:
+        if integrated_map:
             details['history_aliases'] = {prefix: aliases[key] for prefix, key in collector.history_prefixes.items()
                                           if key in aliases}
-        if project_map and not args.case:
+        if integrated_map and not args.case:
             recorded = {folder for (key, _), (folder, _, _) in collector.sheets.items() if key in aliases}
             eligible = [folder for folder, refs in collector.case_refs.items() if refs and folder in recorded]
             if len(eligible)>12:
@@ -1402,7 +1410,7 @@ def main(argv=None):
                 matching = [j for j, path in enumerate(args.logic, 1) if Path(path).absolute() == folder]
                 if len(matching) == 1:
                     case['logic_input'] = matching[0]
-                if project_map:
+                if integrated_map:
                     case['folder'] = folder.relative_to(Path.cwd()).as_posix()
                     case['user_quotes'] = [(f'{aliases[key]}:L{line}', collector.case_quotes[folder,key])
                                            for key,line in refs.items()
@@ -1443,11 +1451,11 @@ def main(argv=None):
             history_summary['decision_count'] += sum(len(c['flow']['decisions']) for c in cases)
         if args.logic:
             from work_rule_audit import audit
-            if project_map and details.get('cases'):
+            if integrated_map and details.get('cases'):
                 for config in chat_configs or []:
                     config['compare_versions'] = True
             details['logic'], receipt = audit(args.logic, chat_configs)
-            if project_map:
+            if integrated_map:
                 from work_decision_view import connect_versions
                 connect_versions(details)
             if not (args.root or args.state_root or args.profile_root or args.with_map):

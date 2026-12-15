@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>처음 쓰는 내 업무 지도 | work-context-catalog</title>
+<style>
+:root{--paper:#f7f8fc;--ink:#182340;--sub:#515d77;--line:#dde2ef;--purple:#5842ae;--pale:#f0edff;--green:#126557;--mint:#e8f6f1}
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.65 Pretendard,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere;letter-spacing:-.025em}
+main,header>div,footer{width:min(1080px,92%);margin:auto}header{border-bottom:1px solid var(--line);background:white}
+header>div,nav,.brand,.row,.prompt,.num-title,.line,.origin{display:flex;align-items:center;gap:12px}
+header>div,.row{justify-content:space-between}header>div{min-height:70px}.brand{font-size:18px;font-weight:800}.brand svg{width:34px;height:34px}
+nav{gap:24px}a,summary,button{cursor:pointer;color:var(--purple);text-underline-offset:4px}a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible+label{outline:3px solid #9676ed;outline-offset:3px}nav a{color:var(--sub);font-size:14px;font-weight:700;text-decoration:none}nav a:hover{text-decoration:underline}
+h1,h2,h3,p,dl,dd{margin:0}h1,h2,h3{letter-spacing:-.055em;line-height:1.32}h1{font-size:clamp(32px,4.1vw,48px);margin:12px 0 16px}h2{font-size:clamp(24px,3vw,30px)}h3{font-size:19px}p,dd{color:var(--sub)}strong,b,dt{font-weight:750}
+.welcome{display:grid;grid-template-columns:1fr 1.1fr;gap:5%;align-items:center;padding:52px 0 46px}.kicker{font-size:13px;letter-spacing:.025em;color:var(--purple);font-weight:800}
+.welcome p{font-size:18px;max-width:435px}.intro{margin:0 auto 18px;max-width:670px}.box,.demo{padding:26px;border:1px solid var(--line);background:white;border-radius:18px}.box{box-shadow:0 5px 16px #22205a05}
+.start{font-size:14px}.start h3{margin-bottom:8px}.prompt{margin:13px 0 8px;padding:12px 12px 12px 16px;background:#29234e;color:white;border-radius:12px;justify-content:space-between;gap:8px}.prompt code{font:600 15px/1.6 Pretendard,"Malgun Gothic",sans-serif}.prompt code span{display:block;color:#cfc6ff;font-size:13px;letter-spacing:.01em}
+button{border:0;border-radius:8px;font:inherit;font-weight:700;white-space:nowrap;padding:9px 14px;min-height:44px}button.copy{background:white;color:#4f3e99}button.copy:hover{background:var(--pale)}
+details{margin-top:13px}summary{font-weight:700;font-size:15px;padding:6px 0}details p,details li{font-size:15px;margin-top:6px}ol{padding-left:22px}code{font:14px/1.55 Consolas,"Malgun Gothic",monospace;letter-spacing:0;user-select:text}
+.num-title{margin:0 0 14px;align-items:baseline}.num-title b{font:700 14px/1.5 Consolas,monospace;color:var(--purple);letter-spacing:0}
+.demo{padding:0;overflow:hidden}.row{padding:20px 26px}.chip,.key{display:inline-block;font-size:13px;font-weight:700;background:var(--pale);color:var(--purple);border-radius:7px;padding:4px 10px;white-space:nowrap}.chip{background:var(--mint);color:var(--green)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;padding:0 24px 14px;border-bottom:1px solid var(--line)}.tabs label{font-size:15px;font-weight:700;cursor:pointer;color:var(--sub);border-radius:9px;padding:10px 16px}.tabs label:hover{background:var(--pale)}.tabs input{position:absolute;width:1px;height:1px;opacity:0}
+.tabs input:checked+label{color:white;background:var(--purple)}.demo:has(input:checked) article{display:none}
+.demo:has(#a:checked) .a,.demo:has(#b:checked) .b,.demo:has(#c:checked) .c,.demo:has(#d:checked) .d,.demo:has(#e:checked) .e{display:grid}
+article{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:32px;padding:26px;align-items:start}aside{border-left:1px solid var(--line);padding-left:24px;font-size:15px}aside b{display:block;margin-bottom:7px;color:var(--green)}aside p+p{margin-top:10px}
+.line{padding:12px 16px;border:1px solid #dcd9ee;border-radius:10px}.line+.line{margin-top:8px}.decision{background:#f5f3ff}.diamond{display:grid;place-items:center;flex-shrink:0;margin:4px 6px;width:30px;height:30px;transform:rotate(45deg);background:var(--purple);color:white;border-radius:5px}.diamond b{transform:rotate(-45deg);font-size:13px}
+.routes{border-left:2px solid #cdc8e9;margin:0 0 0 35px;padding:10px 0 0 18px}.routes p{position:relative;font-size:15px}.routes p+p{margin-top:8px}.routes p:before{content:"";width:12px;border-top:2px solid #cdc8e9;position:absolute;left:-20px;top:12px}.routes strong{color:var(--green);margin-right:8px}.routes p:last-child strong{color:#91344d}
+.other{padding:6px 14px;background:var(--paper);border-radius:10px}.other p{padding-bottom:8px}
+.origin{background:var(--pale);border-radius:10px;padding:12px 16px;margin:12px 0;color:#3e3077;font-size:15px;flex-wrap:wrap}.demo h3+p,.demo h3+.origin,.demo p+p{margin-top:10px}.demo h3 .key{margin-right:10px;vertical-align:2px}
+.links{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}.links button{background:var(--pale);font-size:15px}.links button:hover{background:#e3dfff}
+.instructions{margin:42px 0}.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}.pair p{font-size:15px;margin-top:10px}.pair h3{display:flex;align-items:center;gap:10px}.pair .box{padding:22px}
+small{display:block;font-size:14px;color:var(--sub);line-height:1.6;margin-top:12px}
+.more{margin-top:20px;background:white;border:1px solid var(--line);border-radius:16px;padding:0 24px}.more details{padding:10px 0;margin:0}.more details+details{border-top:1px solid var(--line)}.more summary{color:var(--ink);font-size:16px}.more p{padding-bottom:12px}
+footer{font-size:14px;color:var(--sub);padding:22px 0 40px;border-top:1px solid var(--line)}footer a{float:right}
+@media(max-width:800px){.welcome,article,.pair{grid-template-columns:1fr;gap:18px}.welcome{padding:30px 0}.welcome p{max-width:none;font-size:16px}aside{border:0;background:#f5f8fb;border-radius:12px;padding:15px}.row,.box,.pair .box,article{padding:18px}.tabs{padding:0 16px 14px;gap:4px}.tabs label{font-size:14px;padding:11px 9px}nav{gap:14px}header>div{min-height:60px}.instructions{margin:30px 0}.brand{font-size:16px;gap:8px}.line{padding:12px}.routes{margin-left:30px}.origin{gap:4px}.num-title{gap:8px}.row{flex-wrap:wrap}.more{padding:0 16px}}
+@media(max-width:520px){nav a:first-child{display:none}h1{font-size:30px}.prompt{padding:12px}.prompt code{font-size:14px}.prompt code span{font-size:12px}.chip{font-size:12px}.row{gap:8px}.row h3{font-size:17px}button.copy{padding:8px 12px}.line,.routes p{font-size:14px}}
+@media print{body{background:white;font-size:12pt}header,nav,.tabs,button,.links,footer a{display:none!important}.demo:has(input:checked) article{display:grid!important}.welcome,.instructions{margin:12px 0;padding:0}.demo{overflow:visible}.demo article,.pair .box,details{break-inside:avoid}.prompt,.prompt code span{color:var(--ink);background:white}.demo article{border-top:1px solid var(--line)}details::details-content{content-visibility:visible}}
+</style>
+</head>
+<body id="top">
+<header><div>
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5842ae"/><path d="M18 10v7M10 24v-7h16v7" fill="none" stroke="white" stroke-width="2"/><circle cx="18" cy="10" r="3.6" fill="white"/><rect x="6.5" y="21" width="7" height="7" rx="2" fill="white"/><rect x="22.5" y="21" width="7" height="7" rx="2" fill="#85e7ce"/></svg>내 업무 지도</div>
+  <nav aria-label="안내서 목차"><a href="#start">시작하기</a><a href="#example">예시 보기</a><a href="#files">결과 활용</a></nav>
+</div></header>
+<main>
+<section id="start" class="welcome">
+  <div><div class="kicker">CLAUDE CODE　/　처음 쓰는 분을 위한 안내서</div>
+    <h1>내가 반복한 일,<br>어떤 순서로 처리했을까?</h1>
+    <p>지난 대화에 남은 업무를 모아 절차와 판단 기준을 보여 줍니다. 자주 쓰는 보고 방식과 다음에 다시 쓸 계산법도 찾아볼 수 있어요.</p>
+  </div>
+  <div class="box start">
+    <h3>채팅창에 이 한 줄을 입력하세요</h3>
+    <div class="prompt"><code id="request"><span>/work-context-catalog </span>내 업무를 분석해 줘.</code><button class="copy" type="button" aria-describedby="feedback">복사</button></div>
+    <p id="feedback" role="status"></p>
+    <p><strong>기본은 모든 프로젝트입니다.</strong> 현재 Claude Code 프로필에 남아 있는 대화를 대상으로 합니다. 이 폴더만 보려면 “현재 프로젝트 업무만 분석해 줘”라고 덧붙이세요.</p>
+    <details><summary>아직 설치하지 않았다면</summary>
+    <ol><li>사용할 프로젝트에서 Claude Code를 열고, 승인된 <code>work-context-catalog.zip</code>을 첨부하거나 경로를 알려 주세요.</li>
+    <li>“이 ZIP을 현재 프로젝트에만 설치해 줘”라고 요청하세요. 이미 설치했다면 생략하세요.</li>
+    <li>설치 후 목록에 보이지 않으면 이 프로젝트에서 새 대화를 시작해 위 문구를 입력하세요.</li></ol></details>
+  </div>
+</section>
+<section id="example">
+  <div class="num-title"><b>01</b><h2>보고서를 읽는 순서</h2></div>
+  <div class="demo">
+    <div class="row"><h3>주간 출고 정산</h3><span class="chip">연습용 가상 사례</span></div>
+    <div class="tabs" role="radiogroup" aria-label="가상 사례에서 살펴볼 항목">
+      <input type="radio" name="view" id="a"><label for="a">요약</label>
+      <input type="radio" name="view" id="b" checked><label for="b">프로젝트별 업무</label>
+      <input type="radio" name="view" id="c"><label for="c">개인 선호</label>
+      <input type="radio" name="view" id="d"><label for="d">업무 지식</label>
+      <input type="radio" name="view" id="e"><label for="e">저장 기록</label>
+    </div>
+    <article class="a"><div><h3>출고 내역을 확인하고 매주 정산했어요</h3><p>업무 프로세스 1개, 개인 선호 1건, 업무 지식 1건을 찾았습니다. 배송일을 한 번 물어본 요청은 따로 모았습니다.</p>
+    <div class="links"><button data-tab="b">절차 보기 →</button><button data-tab="c">선호 확인 →</button></div></div>
+    <aside><b>먼저 전체 윤곽을 보세요</b><p>요약에서 대표 업무를 고릅니다. 주요 동작 탭에서는 조회, 대조, 집계처럼 여러 업무에서 맡긴 일을 살펴볼 수 있어요.</p><p>예상보다 적게 보이면 수집 범위에서 읽지 못한 기록을 확인하세요.</p></aside></article>
+    <article class="b">
+      <div><div class="line"><span class="key">S1</span><strong>출고 내역과 주문 수량 대조</strong></div>
+      <div class="line decision"><span class="diamond"><b>D1</b></span><strong>출고량과 주문량이 같은가요?</strong></div>
+      <div class="routes"><p><strong>일치</strong>주간 출고 보고서 확정</p><p><strong>불일치</strong>누락 내역 확인 후 S1에서 다시 대조</p></div>
+      <details class="other"><summary>단순 요청과 미분류 작업 1건</summary><p>P01(출고 정산)　특정 주문의 배송일 확인</p></details></div>
+      <aside><b>상자와 분기를 따라 읽어 보세요</b><p>S는 작업, D는 판단입니다. 실제 보고서에서 근거가 연결된 판단을 선택하면 요청과 구현을 비교할 수 있습니다.</p><p>한 번의 확인이나 절차가 불분명한 요청은 프로젝트 목록 아래에 모아 둡니다. 예시에서 접힌 항목을 열어 보세요.</p></aside>
+    </article>
+    <article class="c"><div>
+      <h3><span class="key">M01</span>“앞으로 이 보고서는 결론부터 보여 줘.”</h3>
+      <div class="origin"><strong>선호가 나온 업무</strong> P01 / 주간 출고 보고서 작성</div>
+      <p>주간 출고 보고서를 작성한 직후 “이 보고서”를 지칭했습니다.</p><div class="links"><button data-tab="b">업무로 돌아가기 →</button></div>
+    </div><aside><b>어떤 일을 할 때의 선호인지 확인하세요</b>
+    <p>업무에 따라 원하는 보고 순서와 표현이 다를 수 있어요. 업무명이나 앞선 요청이 분명하면 원래 업무로 연결합니다.</p><p>“앞으로 보고서는 짧게 써 줘”처럼 종류만 명확하면 ‘보고서’라는 범위를 남기고 구체적인 업무는 ‘업무 미확인’으로 표시합니다.</p></aside></article>
+    <article class="d"><div>
+      <h3><span class="key">K01</span>출고율 계산 기준</h3>
+      <div class="origin"><strong>출고율</strong> 완료 건수 ÷ 요청 건수 × 100</div>
+      <p>같은 주에 접수한 주문 중 취소된 건은 완료 건수와 요청 건수에서 모두 제외합니다. 요청이 100건이고 취소 10건, 완료 81건이면 출고율은 90%입니다.</p>
+    </div><aside><b>다시 쓸 수 있는 기준을 골라 보세요</b>
+    <p>용어 뜻, 지표 계산법, 단위, 기간, 제외 조건과 재시도 기준 등이 후보로 나옵니다. 계산에 적용하기 전에 출처와 예외를 확인하세요.</p><p>이 단계에서는 개인 메모 파일이 만들어지지 않습니다.</p></aside></article>
+    <article class="e"><div><h3>주간 정산 절차를 스킬로 만든 기록</h3>
+      <p>예전에 “다음 주에도 쓸 수 있게 정산 절차를 스킬로 만들어 줘”라고 요청했고 도구에서 파일을 저장했다는 응답을 받았습니다.</p>
+      <div class="origin"><strong>당시 확인된 일</strong> 정산 스킬 작성</div>
+      <p>스킬을 실행해 매주 만든 보고서 목록은 프로젝트별 업무에서 확인하세요.</p>
+    </div><aside><b>과거 응답과 현재 파일을 구분하세요</b>
+    <p>저장 기록에는 스킬, 개인 선호, 업무 지식을 만들거나 수정한 이력을 모읍니다. 당시 응답이 있어도 파일이 이동되거나 삭제됐을 수 있어요.</p><p>분석한 폴더에서 지금 발견한 파일과 저장 여부가 불분명한 기록은 따로 표시합니다.</p></aside></article>
+  </div>
+  <small>위 항목을 눌러 같은 업무를 다른 관점에서 살펴보세요. 실제 보고서에는 기록에 따라 판단 근거와 처리 이력이 더 표시될 수 있습니다.</small>
+</section>
+<section id="files" class="instructions">
+  <div class="num-title"><b>02</b><h2>결과 파일 두 개 활용하기</h2></div>
+  <div class="pair">
+    <div class="box"><h3><span class="chip">살펴보기</span>업무현황.html</h3><p>브라우저로 열어 요약에서 업무를 선택하세요. 순서도에서 어디로 되돌아가는지, 어떤 조건에서 끝나는지 확인합니다. 출처가 있을 때는 해당 판단의 근거도 볼 수 있습니다.</p></div>
+    <div class="box"><h3><span class="key">편집하기</span>업무자산.md</h3><p>메모장 등으로 열어 절차와 기준을 검토하고 인수인계 문서를 만들 때 활용하세요. 내용을 수정해도 이미 만든 HTML이나 원래 대화가 바뀌지 않습니다.</p></div>
+  </div>
+  <small>완료 답변의 파일 링크를 여세요. 프로젝트 설치 시 기본 위치는 설치한 폴더의 <code>work-context-catalog/outputs/run-…/</code>입니다. 개인 설치 시에는 Claude 설정 폴더 아래 같은 경로에 저장합니다.</small>
+  <div class="more">
+    <details><summary>마음에 드는 후보만 저장하려면 어떻게 하나요?</summary>
+    <p>보고서 파일과 실제 후보 번호를 지정하세요. 예를 들어 “이 보고서의 K01을 이 프로젝트의 업무 지식으로 저장해 줘”라고 요청합니다. M은 개인 선호, K는 업무 지식입니다. 번호는 보고서마다 다를 수 있습니다.</p>
+    <p>프로젝트에 저장한 개인 선호는 <code>.work-notes/memory/</code>, 업무 지식은 <code>.work-notes/knowledge/</code>에 Markdown으로 남습니다. 다음 업무에서는 “저장한 출고율 기준을 찾아서 적용해 줘”처럼 요청하세요.</p></details>
+    <details><summary>모든 프로젝트를 분석하면 다른 폴더의 파일도 다 읽나요?</summary>
+    <p>기본 범위는 현재 프로필에 남은 모든 프로젝트의 대화 기록입니다. Python 코드, 엑셀 수식, 업무서와 실제 처리 이력의 파일 대조는 현재 업무 폴더에서 연결된 자료로 한정합니다. 다른 프로젝트의 코드까지 확인하려면 해당 프로젝트에서 실행하세요.</p>
+    <p>다른 프로필의 대화나 이미 삭제된 기록 등은 보이지 않을 수 있습니다. 수집 범위에서 읽은 세션 수와 제외 사유를 확인하세요.</p></details>
+    <details><summary>업무 지식에 ‘확인 필요’가 보이면 어떻게 하나요?</summary>
+    <p>먼저 해당 출처에서 조건의 기준일, 단위, 예외를 확인하세요. 근거가 충분하지 않으면 업무 담당자에게 확인한 뒤 적용하세요. 분석은 원본 코드나 수식을 고치지 않습니다.</p></details>
+    <details><summary>다른 사람에게 공유해도 되나요?</summary>
+    <p>보고서에는 업무명, 과거 요청, 파일 경로와 코드 일부가 담길 수 있습니다. HTML에는 내려받을 수 있는 Markdown도 포함되어 있습니다. 공유할 때는 허용된 내용만 골라 별도 문서로 정리하세요.</p></details>
+  </div>
+</section>
+</main>
+<footer><a href="#top">처음으로 ↑</a>내 업무 지도　/　work-context-catalog</footer>
+<script>
+document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{
+  const tab=document.getElementById(button.dataset.tab)
+  tab.checked=true
+  tab.focus({preventScroll:true})
+  document.getElementById('example').scrollIntoView({block:'nearest'})
+})
+document.querySelector('.copy').onclick=async()=>{
+  const request=document.getElementById('request'), status=document.getElementById('feedback')
+  try{
+    await navigator.clipboard.writeText(request.textContent)
+    status.textContent='복사했습니다. Claude Code 채팅창에 붙여 넣으세요.'
+  }catch{
+    const range=document.createRange(), selection=window.getSelection()
+    range.selectNodeContents(request)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    status.textContent='문구를 선택했습니다. 복사한 뒤 채팅창에 붙여 넣으세요.'
+  }
+}
+</script>
+</body>
+</html>

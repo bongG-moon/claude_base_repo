@@ -27,6 +27,47 @@ def sample():
 
 
 class NavigationTests(unittest.TestCase):
+    def test_one_shared_fold_without_repeated_one_offs_in_the_process_list(self):
+        data = sample()
+        account = data['account_map']
+        for idx in [1, 2]:
+            if idx == 2:
+                account['projects'].append(dict(id='P02', works=[dict(id='W1', title='주문 1 검토', sessions=1)], sessions=1))
+            account['projects'][-1]['works'].append(dict(id='W06', title='출고 집계', sessions=1,
+                sop=dict(steps=[dict(action='출고 조회'), dict(action='고객별 집계')])))
+        account['repeated'] = [dict(title=title, links=[('P01', key), ('P02', key)])
+                               for key, title in [('W1', '주문 1 검토'), ('W06', '출고 집계')]]
+        page, doc = report.render_report(data), report.render_markdown(data)
+        for result, start, end in [(page, '<details class="map-other">', 'id="map-preferences"'),
+                                   (doc, '<details><summary>단순 요청과 미분류 작업', '### 개인 기억과')]:
+            self.assertEqual(result.count(start), 1)
+            before, rest = result.split(start)
+            self.assertNotIn('주문 1 검토', before)
+            self.assertIn('출고 집계', before)
+            self.assertNotIn('출고 집계', rest.split(end)[0])
+            for pid in ('P01', 'P02'):
+                self.assertIn(report.anchor('map-work', pid + '/W1'), rest)
+        self.assertIn('href="#simple-list"', page)
+        self.assertIn('<details class="map-project" open>', page)
+        self.assertIn('<details class="map-project">', page)
+
+    def test_preference_context_and_examples_are_distinct_from_knowledge(self):
+        data = sample()
+        account = data['account_map']
+        account['projects'][0]['works'][0].update(candidates=['M01'], preference_basis={'M01':'직전 업무 지칭'})
+        account['candidates'] += [dict(id='M01', kind='personal-memory', text='금액부터 보여 줘.', count=1),
+                                  dict(id='M02', kind='personal-memory', text='간결하게 작성해 줘.', count=1,
+                                       preference_scope='보고서<script>')]
+        for result in (report.render_report(data), report.render_markdown(data)):
+            self.assertEqual(result.count('선호가 나온 업무'), 2)
+            self.assertIn('직전 업무 지칭', result)
+            self.assertIn('P01 / 주문 1 검토', result)
+            self.assertIn('업무 미확인', result)
+            self.assertIn('명시한 범위 / 보고서', result)
+            self.assertNotIn('<script>', result)
+            self.assertIn('취소 건은 양쪽에서 제외', result)
+            self.assertIn('당시의 저장 응답', result)
+
     def test_stable_sources_and_escaped_headings(self):
         data = sample()
         page = report.render_report(data)

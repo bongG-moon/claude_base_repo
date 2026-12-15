@@ -60,6 +60,17 @@ class WorkCatalogIntegrationTests(unittest.TestCase):
         decision = decide_preparation(candidates, self.inventory['skills'], [])
         self.assertEqual(('load', self.skill['id']), (decision.mode, decision.candidate_id))
 
+    def test_portable_entry_description_keeps_usage_and_one_off_tasks_separate(self):
+        # The ZIP entry uses the platform's description instead of the source frontmatter.
+        metadata = ROOT / 'scripts/platform_skills/catalog-metadata.json'
+        description = json.loads(metadata.read_text(encoding='utf8'))['work-context-catalog']['desc']
+        with patch.dict(self.skill, description=description):
+            candidates = task_candidates(self.inventory, 'Claude 사용 기록을 업무별로 정리해줘')
+            decision = decide_preparation(candidates, self.inventory['skills'], [])
+            self.assertEqual(('load', self.skill['id']), (decision.mode, decision.candidate_id))
+            current = task_candidates(self.inventory, '방금 작업한 흐름을 그림으로 보여줘')
+            self.assertNotIn(self.skill['id'], current.get('strongIds', []))
+
     def test_current_task_and_usage_history_remain_distinct_scopes(self):
         for prompt in ('Claude 사용 기록을 업무별로 정리해줘', '모든 세션을 업무 유형으로 분류해줘',
                        'Claude 사용 기록을 HTML로 만들어줘',

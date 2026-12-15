@@ -7,6 +7,20 @@ from work_conditions import extract_rules, task_text
 
 
 class ConditionsTest(unittest.TestCase):
+    def test_reconciliation_with_missing_records_is_a_process_even_with_one_action(self):
+        from test_focus_actions import collect
+        from work_project_summary import project_summary
+        request = ('주간 출고 보고서 수치를 대조해줘. 차이가 0이면 보고서를 확정하고, '
+                   '차이가 있으면 누락 내역을 확인한 뒤 다시 대조해줘.')
+        project, = collect([request])['projects']
+        view = project_summary(project)
+        work, = view['processes']
+        self.assertEqual(view['other'], [])
+        self.assertEqual(work['title'], '주간 출고 보고서 수치 대조')
+        self.assertEqual(len(work['flows'][0]['decisions']), 1)
+        self.assertEqual(extract_rules(request)[1]['paths'][0]['kind'], 'retry')
+        self.assertEqual(extract_rules(request.replace('누락 내역', '주소 내역')), [])
+
     def test_audit_does_not_assume_the_exception_ran(self):
         request = ('주간 출고 보고서 수치를 대조해줘. 차이가 0이면 보고서를 확정하고, '
                    '차이가 있으면 원본을 수정한 뒤 다시 대조해줘. '
