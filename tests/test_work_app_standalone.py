@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKER = ROOT / "scripts/work_app_standalone"
@@ -36,6 +37,17 @@ class StandaloneTests(unittest.TestCase):
         subprocess.run(self.command[:-1] + [str(other)], check=True)
         self.assertEqual(saved, other.read_bytes())
 
+    def test_survey_editor_package(self):
+        target = self.out.parent / "bundle" / "Work-App.html"
+        cmd = self.command[:-1] + [str(target), "--zip"]
+        subprocess.run(cmd, check=True)
+        bundle = target.with_name("work-app-standalone.zip")
+        with ZipFile(bundle) as z:
+            self.assertEqual(z.namelist(), ["Work-App.html", "사용안내.txt"])
+            self.assertEqual(z.read("Work-App.html"), self.out.read_bytes())
+            self.assertIn("복수 선택", z.read("사용안내.txt").decode("utf-8-sig"))
+        self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+
     @unittest.skipUnless(shutil.which("node"), "Run node to exercise the embedded JS generator")
     def test_all_downloads(self):
         def content(start, end):
@@ -48,7 +60,7 @@ class StandaloneTests(unittest.TestCase):
         code = content('<script>', '</script>').rsplit('start();', 1)[0] + """
 const {bundle, font, attack} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 for (const base of Object.values(bundle.configs)) {
-  for (const storage of ['browser','memory']) {
+  for (const storage of ['browser','memory','quick-db']) {
     const cfg = {...base, title:attack, description:attack, storage, accent:'#3457da'};
     cfg.fields[0].label = attack;
     const page = renderApp(bundle, font, cfg, false);
@@ -60,13 +72,18 @@ for (const base of Object.values(bundle.configs)) {
         subprocess.run(["node", "-e", code], cwd=self.out.parent, check=True,
                        input=json.dumps(payload).encode())
         for kind in ("survey", "tasks", "checklist", "collection"):
-            for storage in ("memory", "browser"):
+            for storage in ("memory", "browser", "quick-db"):
                 with self.subTest(kind=kind, storage=storage):
                     path = self.out.with_name(f"{kind}-{storage}.html")
                     page = path.read_text(encoding="utf-8")
                     self.assertLess(path.stat().st_size, 1_000_000)
                     self.assertEqual(page.count("</script>"), 1)
-                    self.assertIn("connect-src 'none'", page)
+                    if storage == "quick-db":
+                        self.assertIn("connect-src 'self'", page)
+                        self.assertIn("/reserved/quick.js", page)
+                    else:
+                        self.assertIn("connect-src 'none'", page)
+                        self.assertNotIn("/reserved/quick.js", page)
                     self.assertIn((ASSETS / f"store-{storage}.js").read_text(encoding="utf-8"), page)
                     self.assertIn((ASSETS / "fonts/Pretendard-OFL.txt").read_text(encoding="utf-8"), page)
                     cfg = json.loads(page.split("const CONFIG = ", 1)[1].split(";\n", 1)[0])
@@ -75,6 +92,7 @@ for (const base of Object.values(bundle.configs)) {
                     self.assertEqual(cfg["fields"][0]["label"], payload["attack"])
                     if kind == "survey":
                         self.assertEqual(len(cfg["fields"][0]["options"]), 5)
+                        self.assertEqual([f["type"] for f in cfg["fields"]], ["select", "multiselect", "textarea"])
                     if kind == "checklist":
                         self.assertEqual(cfg["fields"][-1]["showIf"]["equals"], "이상 있음")
 

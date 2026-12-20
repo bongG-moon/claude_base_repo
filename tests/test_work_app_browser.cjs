@@ -11,9 +11,11 @@ const executable = process.argv[2] || path.resolve(__dirname, '../standalone-ski
 const cli = (...args) => JSON.parse(execFileSync('python', ['-X','utf8','-B',executable,...args], {cwd:root, encoding:'utf8'}));
 
 async function check(browser) {
-  const p = await browser.newPage({viewport:{width:1366,height:940}});
+  const p = await browser.newPage({viewport:{width:1366,height:940},serviceWorkers:'block'});
   const faults = [], external = [];
   p.setDefaultTimeout(4500);
+  // Loading local files on managed Windows PCs can include a scan. Keep action timeouts separate.
+  p.setDefaultNavigationTimeout(40000);
   p.on('pageerror', error=>faults.push(String(error)));
   p.on('dialog', dialog=>dialog.accept());
   p.on('console', msg=>{ if (msg.type()==='error' && msg.text().includes('Content Security Policy')) faults.push(msg.text()); });
@@ -21,11 +23,19 @@ async function check(browser) {
   let upload;
   await p.route('**/*', r=>{
     const url = new URL(r.request().url());
-    if (url.hostname === 'work-app.invalid' && url.pathname==='/reserved/quick.js') {
+    if (url.href === 'https://quick.skhynix.com/reserved/quick.js') {
       return r.fulfill({contentType:'application/javascript',body:
-        'window.quick={db:{collection:()=>({find:async()=>window.rows,create:async row=>{window.rows.push({id:"s1",...row})}})}};window.rows=[];'});
+        `window.audit=[];window.allow=false;
+        window.rows=[{id:'s0',values:{used:'미사용',reason:'다른 사람의 응답'}}];
+        window.quick={secrets:{readFile:async (app,f)=>{
+          window.audit.push('owner:'+app+':'+f);if(!window.allow)throw {status:403};return 'work-app-owner-v1';
+        }},db:{collection:k=>{
+          if(k!=='work_app_records')throw Error('collection');
+          return {find:async()=>{window.audit.push('find');return window.rows},
+                  create:async row=>{window.audit.push('create');window.rows.push({id:'s1',...row})}};
+        }}};`});
     }
-    if (url.hostname === 'work-app.invalid' && url.pathname==='/app/') return r.fulfill({contentType:'text/html',body:upload});
+    if (url.href === 'https://quick.skhynix.com/app/') return r.fulfill({contentType:'text/html',body:upload});
     if(url.protocol==='file:' || url.hostname==='127.0.0.1')return r.continue();
     external.push(url.hostname);return r.abort();
   });
@@ -125,22 +135,68 @@ async function check(browser) {
     {type:'textarea',id:'reason',label:'미사용 사유',showIf:{field:'used',equals:'미사용'},required:true}]};
   fs.writeFileSync(path.join(root,'input.json'),JSON.stringify(job));
   cli('build','input.json');
-  const result=cli('share','work-app/outputs/case-survey','--target','quick-db','--days','14','--records','exclude','--team','시험팀','--shared-edit');
+  const result=cli('share','work-app/outputs/case-survey','--team','시험팀','--ack-db-scope');
   upload=fs.readFileSync(path.join(path.dirname(result.path),'upload/index.html'),'utf8');
+  await p.context().setOffline(true);
   await p.setViewportSize({width:390,height:844});
-  await p.goto('http://work-app.invalid/app/');await count(0);
+  await p.goto('https://quick.skhynix.com/app/');await p.locator('#save').waitFor();
+  const noResults = async () => {
+    assert.equal(await p.locator('#rows,#csv,#chart,#refresh,#total,#tools').count(),0);
+    assert.doesNotMatch(await p.locator('body').innerText(),/다른 사람의 응답/);
+  };
+  await noResults();
+  assert.deepEqual(await p.evaluate(()=>window.audit),[]);
   assert.equal(await p.isVisible('[name=reason]'),false);
   assert.equal(await p.locator('.progress-title b').innerText(),'0 / 1');
   await p.click('button[data-value="미사용"]');
   assert.equal(await p.locator('.progress-title b').innerText(),'1 / 2');
   await p.fill('[name=reason]','연습 중');
   assert.equal(await p.locator('.progress-title b').innerText(),'2 / 2');
-  await p.click('#save');await count(1);
+  await p.click('#save');await p.getByText('응답을 제출했습니다.',{exact:true}).first().waitFor();
+  await noResults();
+  assert.deepEqual(await p.evaluate(()=>window.audit),['create']);
+  assert.equal(await p.evaluate(()=>window.rows[1].values.reason),'연습 중');
   await p.click('#showResults');
+  await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('로그인'));
+  await noResults();
+  const auth = 'owner:app:work-app-owner.txt';
+  assert.deepEqual(await p.evaluate(()=>window.audit),['create',auth]);
+  await p.evaluate(()=>window.allow=true);
+  await p.click('#showResults');await count(2);
   assert(await p.isVisible('#chart'));
-  assert.equal(await p.evaluate(()=>window.rows[0].values.reason),'연습 중');
-  assert.equal(await p.isVisible('#rows'),false);
+  assert.match(await p.locator('#rows').innerText(),/다른 사람의 응답/);
+  assert.equal(await p.locator('#rows button').count(),0);
   assert(await p.evaluate(()=>document.body.scrollWidth<=390));
+  const dl=p.waitForEvent('download');await p.click('#csv');
+  const csv=fs.readFileSync(await (await dl).path(),'utf8');
+  assert.match(csv,/연습 중/);assert.match(csv,/다른 사람의 응답/);
+  await p.click('#showForm');await noResults();
+  await p.click('#showResults');await count(2);
+  await p.evaluate(()=>window.allow=false);
+  await p.click('#refresh');
+  await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('로그인'));
+  await noResults();
+  assert.deepEqual(await p.evaluate(()=>window.audit),['create',auth,auth,'find',auth,'find',auth]);
+  // These apps intentionally share a list. They must use the same default DB
+  // while keeping the owner check specific to survey results.
+  for (const kind of ['tasks','collection','checklist']) {
+    fs.writeFileSync(path.join(root,'input.json'),JSON.stringify({name:'quick-'+kind,kind,title:'공동 기록'}));
+    const shared=cli('build','input.json','--team','시험팀','--shared-edit');
+    assert.equal(shared.target,'quick-db');
+    upload=fs.readFileSync(path.join(path.dirname(shared.path),'upload/index.html'),'utf8');
+    await p.goto('https://quick.skhynix.com/app/');
+    await count(1);
+    if(kind==='tasks'){
+      await p.click('#newTask');
+      await p.selectOption('[name=status]','진행 중');
+    }
+    await p.fill('[name=title]','공동 시험');
+    assert.deepEqual(await p.locator('#entry :invalid').evaluateAll(items=>items.map(el=>el.name)),[],kind);
+    await p.click('#save');await count(2);
+    assert.deepEqual(await p.evaluate(()=>window.audit),['find','create','find']);
+    assert.equal(await p.evaluate(()=>window.rows[1].values.title),'공동 시험');
+    records.push('quick-'+kind);
+  }
   assert.deepEqual(faults,[]);assert.deepEqual(external,[]);
   console.log('Passed',records,'and intercepted Quick survey at 390px. No remote requests.');
 }

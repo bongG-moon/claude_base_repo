@@ -11,6 +11,7 @@
   }
   const shared = storage === 'quick-db';
   const survey = kind === 'survey';
+  const collecting = shared && survey;
   const [category, noun, saveLabel] = {
     tasks: ['과제 관리', '과제', '과제 등록'],
     checklist: ['체크리스트', '항목', '항목 추가'],
@@ -23,7 +24,8 @@
     'quick-db': ['공동 저장', '참여자가 모든 기록을 열람하고 변경할 수 있습니다. 민감한 내용은 입력하지 마세요. 앱당 10MB, 최대 28일 보관됩니다.'],
     memory: ['임시 사용', '이 창을 닫거나 새로 고치면 기록이 사라집니다. 필요한 자료는 먼저 내려받으세요.']
   }[storage];
-  const $ = id => document.getElementById(id);
+  const detached = document.createDocumentFragment();
+  const $ = id => document.getElementById(id) || detached.getElementById(id);
   function node(tag, text, cls) {
     const el = document.createElement(tag);
     if (text !== undefined) el.textContent = text;
@@ -31,7 +33,8 @@
     return el;
   }
   // Fixed markup only. All schema text and records are added as text nodes.
-  $('app').innerHTML = [
+  const markup = document.createElement('template');
+  markup.innerHTML = [
     '<header><div class="identity"><span class="logo" aria-hidden="true"></span><b id="category"></b></div>',
     '<span id="location"></span><button id="refresh" aria-label="목록 새로고침" title="목록 새로고침"></button>',
     '<details id="tools"><summary>데이터 관리</summary><div class="menu">',
@@ -53,6 +56,9 @@
     '<div id="empty"></div><nav id="pages" aria-label="목록 페이지"><button id="prev">이전</button>',
     '<span id="page"></span><button id="next">다음</button></nav></section></div></main>'
   ].join('');
+  // Never mount the results or data controls in the respondent's document.
+  if (collecting) detached.append(...markup.content.querySelectorAll('#tools,#file,#refresh,.summary,.records'));
+  $('app').replaceChildren(markup.content);
   const mark = {
     tasks: 'M3 4h4v11H3z M10 4h4v16h-4z M17 4h4v7h-4z',
     survey: 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2 M8 8h8 M8 14l2 2 5-5',
@@ -95,7 +101,6 @@
       $('tools').querySelector('summary').focus();
     }
   });
-  const aggregateOnly = shared && survey;
   $('tools').hidden = shared;
   $('app').className = kind;
   $('category').textContent = category;
@@ -103,18 +108,31 @@
   $('title').textContent = title;
   $('description').textContent = CONFIG.description || '';
   $('storage').textContent = storageNote;
+  if (CONFIG.previewQuick && storage === 'memory') {
+    $('location').textContent = '미리보기';
+    $('storage').textContent = '여기서 입력한 내용은 시험용으로만 표시됩니다. 배포한 앱에서 제출하면 QUICK DB에 저장됩니다.';
+  } else if (collecting) {
+    $('storage').textContent = '응답은 QUICK DB에 최대 28일간 저장됩니다. 관리자 화면은 앱 소유자를 확인하지만 DB 접근 권한까지 제한하지는 않습니다. 민감한 내용은 입력하지 마세요.';
+  } else if (survey) {
+    const place = {
+      browser: '이 브라우저에만 저장됩니다.',
+      sqlite: '이 PC의 SQLite 파일에만 저장됩니다.',
+      memory: '창을 닫거나 새로고침하면 응답이 사라집니다.'
+    }[storage];
+    $('storage').title = storageNote;
+    $('storage').textContent = place + ' 관리자에게 자동 전송되지 않습니다.';
+  }
   $('storage').prepend(icon(storage === 'memory' ? 'clock' : 'info',17));
   $('location').prepend(icon(storage === 'memory' ? 'clock' : 'db',15));
   $('app').dataset.store = storage;
-  document.querySelector('.filters').prepend(icon('search'));
+  $('search').closest('.filters').prepend(icon('search'));
   $('overview').textContent = '전체 ' + noun + ' 현황';
   $('listHeading').textContent = noun + ' 목록';
-  $('listHeading').closest('section').hidden = aggregateOnly;
   const controls = new Map();
   const choices = new Map();
   const fieldBox = f => controls.get(f.id).closest('.field');
   const focusField = f => (fieldBox(f).querySelector('[aria-pressed=true]') ||
-    fieldBox(f).querySelector('.choices button') || controls.get(f.id)).focus();
+    fieldBox(f).querySelector('.choices button, .multi-options input') || controls.get(f.id)).focus();
   function actionButton(id, text, onClick) {
     const button = node('button', text);
     button.type = 'button';
@@ -124,16 +142,22 @@
   }
   let rows = [], filtered = [], editId = null, page = 0, sortKey = null, direction = 1;
   let busy = false, loaded = false, dirty = false;
+  let ownerView = false, checkingOwner = false, ownerRequest = 0, submitted = false;
   const pageSize = 15;
-  const dimensions = fields.filter(f => ['checkbox', 'select'].includes(f.type));
+  const dimensions = fields.filter(f => ['checkbox', 'select', 'multiselect'].includes(f.type));
   const dim = () => dimensions.find(f => f.id === $('dimension').value);
-  const format = v => v === true ? '예' : v === false ? '아니요' : String(v ?? '');
-  const currentValues = () => Object.fromEntries(fields.filter(f => !controls.get(f.id).disabled).map(f => {
+  const format = v => Array.isArray(v) ? v.join(', ') : v === true ? '예' : v === false ? '아니요' : String(v ?? '');
+  const categoryKeys = v => Array.isArray(v) && v.length ? v : [format(v)];
+  function readValue(f) {
     const input = controls.get(f.id);
-    let value = f.type === 'checkbox' ? input.checked : f.type === 'select' ? input.value : input.value.trim();
-    if (f.type === 'number' && value !== '') value = Number(value);
-    return [f.id, value];
-  }));
+    if (f.type === 'multiselect') return Array.from(input.querySelectorAll('input:checked'), item => item.value);
+    if (f.type === 'checkbox') return input.checked;
+    if (f.type === 'select') return input.value;
+    const value = input.value.trim();
+    return f.type === 'number' && value !== '' ? Number(value) : value;
+  }
+  const unanswered = value => Array.isArray(value) ? !value.length : value === '' || value === false;
+  const currentValues = () => Object.fromEntries(fields.filter(f => !controls.get(f.id).disabled).map(f => [f.id, readValue(f)]));
   function branch() {
     for (const f of fields) {
       const input = controls.get(f.id);
@@ -153,24 +177,43 @@
     const box = node('div', undefined, 'field'), label = node('label'), caption = node('span', f.label);
     box.dataset.field = f.id;
     box.dataset.type = f.type;
-    box.append(label);
     if (f.required) caption.append(node('em', '필수'));
-    const input = node(['select', 'textarea'].includes(f.type) ? f.type : 'input');
-    input.name = f.id;
-    input.required = !!f.required;
-    if (input.tagName === 'INPUT') input.type = f.type;
-    if (f.type === 'select') {
-      input.add(new Option('선택하세요', ''));
-      for (const option of f.options) input.add(new Option(option, option));
+    let input;
+    if (f.type === 'multiselect') {
+      input = node('fieldset');
+      const legend = node('legend'), group = node('div', undefined, 'multi-options');
+      legend.append(caption, node('small', '복수 선택 가능'));
+      for (const option of f.options) {
+        const item = node('label'), check = node('input');
+        check.type = 'checkbox';
+        check.name = f.id;
+        check.value = option;
+        item.append(check, document.createTextNode(option));
+        group.append(item);
+      }
+      input.append(legend, group);
+      box.append(input);
+    } else {
+      input = node(['select', 'textarea'].includes(f.type) ? f.type : 'input');
+      input.name = f.id;
+      input.required = !!f.required;
+      if (input.tagName === 'INPUT') input.type = f.type;
+      if (f.type === 'select') {
+        input.add(new Option('선택하세요', ''));
+        for (const option of f.options) input.add(new Option(option, option));
+      }
+      if (f.type === 'number') input.step = 'any';
+      if (f.type === 'checkbox') {
+        label.className = 'check';
+        label.append(input, caption);
+      } else label.append(caption, input);
+      box.append(label);
     }
-    if (f.type === 'number') input.step = 'any';
-    if (f.type === 'checkbox') {
-      label.className = 'check';
-      label.append(input, caption);
-    } else label.append(caption, input);
-    if ((survey || kind === 'checklist') && f.type === 'select' && f.options.length <= 7) {
+    const longOptions = survey && f.type === 'select' && f.options.some(option => option.length > 12);
+    if ((survey || kind === 'checklist') && f.type === 'select' && (f.options.length <= 7 || longOptions)) {
       // Keep a single source of truth for saving, branching and editing.
       const group = node('div', undefined, 'choices');
+      if (longOptions) group.classList.add('long-options');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', f.label + (f.required ? ' 필수' : ''));
       for (const option of f.options) {
@@ -189,7 +232,7 @@
     input.addEventListener('input', () => {
       dirty = true;
       if (!busy && !$('notice').classList.contains('error')) note('');
-      if (box.classList.contains('invalid') && input.value) note('');
+      if (box.classList.contains('invalid') && !unanswered(readValue(f))) note('');
       input.setCustomValidity('');
       box.classList.remove('invalid');
       branch();
@@ -208,7 +251,7 @@
     th.append(button);
     $('headers').append(th);
   }
-  $('headers').append(node('th', '관리'));
+  if (!collecting) $('headers').append(node('th', '관리'));
   dimensions.forEach(f => $('dimension').add(new Option(f.label, f.id)));
   if (dimensions.some(f => f.id === 'status')) $('dimension').value = 'status';
   $('dimension').hidden = dimensions.length < 2;
@@ -226,7 +269,10 @@
       const input = controls.get(f.id), value = row?.values[f.id];
       fieldBox(f).classList.remove('invalid');
       input.setCustomValidity('');
-      if (f.type === 'checkbox') input.checked = value === true;
+      if (f.type === 'multiselect') {
+        const selected = new Set(Array.isArray(value) ? value : []);
+        for (const item of input.elements) item.checked = selected.has(item.value);
+      } else if (f.type === 'checkbox') input.checked = value === true;
       else input.value = value ?? '';
     }
     $('cancel').hidden = !row;
@@ -255,10 +301,58 @@
   function syncButtons() {
     $('refresh').disabled = $('cancel').disabled = busy;
     for (const key of ['save', 'backup', 'restore', 'csv']) $(key).disabled = busy || !loaded;
-    if (!filtered.length) $('csv').disabled = true;
+    if (!filtered.length || (collecting && !ownerView)) $('csv').disabled = true;
+    if (collecting) {
+      $('save').disabled = busy || submitted || ownerView;
+      $('showResults').disabled = busy;
+      $('showForm').disabled = busy && !checkingOwner;
+    }
     $('rows').querySelectorAll('button').forEach(b => b.disabled = busy || !loaded);
     $('inputs').inert = busy;
     layout.sync?.();
+  }
+  function closeResults() {
+    ownerRequest++;
+    if (checkingOwner) checkingOwner = busy = false;
+    ownerView = false;
+    rows = [];
+    filtered = [];
+    $('rows').replaceChildren();
+    $('chart').replaceChildren();
+    $('filter').replaceChildren();
+    $('search').value = '';
+    for (const id of ['total','count','page','empty']) $(id).textContent = '';
+    layout.show(false);
+    note('');
+    syncButtons();
+  }
+  async function loadResults() {
+    if (busy) return;
+    closeResults();
+    const id = ownerRequest;
+    const current = () => id === ownerRequest;
+    checkingOwner = busy = true;
+    syncButtons();
+    note('앱 소유자 확인 후 응답을 불러옵니다.');
+    try {
+      const records = await store.list(current);
+      if (!current()) return;
+      rows = records;
+      ownerView = true;
+      renderChart();
+      renderTable();
+      layout.show(true);
+      note('');
+    } catch (error) {
+      if (!current()) return;
+      closeResults();
+      note(error.message, true);
+    } finally {
+      if (current()) {
+        checkingOwner = busy = false;
+        syncButtons();
+      }
+    }
   }
   // A completed write must not be retried if only the subsequent read failed.
   async function run(action, message, clear = true) {
@@ -272,6 +366,12 @@
         await action();
         committed = true;
         if (clear) begin();
+        if (collecting) {
+          submitted = true;
+          layout.confirmSubmission();
+          note(message);
+          return;
+        }
       }
       loaded = false;
       rows = await store.list();
@@ -281,25 +381,25 @@
       renderTable();
       note(message || '');
     } catch (e) {
-      if (shared) loaded = false;
+      if (shared && !collecting) loaded = false;
       note((committed ? '저장은 완료됐습니다. 목록을 새로고침하세요. ' : '') + e.message, true);
     } finally {
       busy = false;
       syncButtons();
     }
   }
-  $('refresh').onclick = () => run();
+  $('refresh').onclick = collecting ? loadResults : () => run();
   $('cancel').onclick = () => begin();
   $('entry').onsubmit = event => {
     event.preventDefault();
-    if (!loaded || busy) return;
+    if (!loaded || busy || submitted || ownerView) return;
     const values = currentValues();
     for (const f of fields) {
-      if (f.required && values[f.id] === '') {
+      if (f.required && unanswered(values[f.id])) {
         const control = controls.get(f.id);
-        if (choices.has(f.id)) {
+        if (choices.has(f.id) || f.type === 'multiselect') {
           fieldBox(f).classList.add('invalid');
-          note(f.label + ' 항목을 선택해 주세요.', true);
+          note(f.label + (f.type === 'multiselect' ? ' 항목에서 하나 이상 선택해 주세요.' : ' 항목을 선택해 주세요.'), true);
           focusField(f);
           return;
         }
@@ -321,8 +421,10 @@
     $('filter').replaceChildren(new Option(f.label + ' 전체', ''));
     const categories = f.type === 'checkbox' ? ['예', '아니요'] : [...f.options];
     const counts = new Map(categories.map(v => [v, 0]));
-    for (const row of rows) {
-      const key = format(row.values[f.id]);
+    if (f.type === 'multiselect') {
+      chart.append(node('small', '전체 응답 중 각 보기를 선택한 비율입니다. 복수 선택으로 합계가 100%를 넘을 수 있습니다.'));
+    }
+    for (const row of rows) for (const key of categoryKeys(row.values[f.id])) {
       counts.set(key, (counts.get(key) || 0) + 1);
     }
     let i = 0;
@@ -346,11 +448,11 @@
     if (dimensions.length === 1) $('overview').textContent = f.label + '별 현황';
   }
   function renderTable(target = 0) {
-    if (aggregateOnly) { layout.render?.(); return; }
+    if (collecting && !ownerView) return;
     const query = $('search').value.trim().toLocaleLowerCase();
     const select = $('filter'), f = dim();
     const selected = select.selectedOptions[0]?.dataset.key;
-    filtered = rows.filter(row => (!f || selected === undefined || format(row.values[f.id]) === selected)
+    filtered = rows.filter(row => (!f || selected === undefined || categoryKeys(row.values[f.id]).includes(selected))
       && (!query || fields.some(field => format(row.values[field.id]).toLocaleLowerCase().includes(query))));
     if (sortKey) filtered.sort((a, b) => {
       const x = a.values[sortKey], y = b.values[sortKey];
@@ -372,20 +474,23 @@
         const value = format(row.values[f.id]);
         const cell = node('td', value || '–');
         if (value && ['checkbox', 'select'].includes(f.type)) cell.replaceChildren(node('span', value, 'chip'));
+        if (value && f.type === 'multiselect') cell.replaceChildren(...categoryKeys(row.values[f.id]).map(key => node('span', key, 'chip')));
         tr.append(cell);
       }
-      const actions = node('td');
-      const edit = node('button', '수정'), remove = node('button', '삭제');
-      edit.dataset.action = 'edit';
-      remove.dataset.action = 'remove';
-      edit.onclick = () => editRecord(row);
-      remove.onclick = () => removeRecord(row);
-      actions.append(edit, remove);
-      tr.append(actions);
+      if (!collecting) {
+        const actions = node('td');
+        const edit = node('button', '수정'), remove = node('button', '삭제');
+        edit.dataset.action = 'edit';
+        remove.dataset.action = 'remove';
+        edit.onclick = () => editRecord(row);
+        remove.onclick = () => removeRecord(row);
+        actions.append(edit, remove);
+        tr.append(actions);
+      }
       $('rows').append(tr);
     }
     $('empty').textContent = filtered.length ? '' : rows.length ? '일치하는 항목이 없습니다. 검색어나 조건을 바꿔보세요.' :
-      '아직 기록이 없습니다. ' + saveLabel + ' 후 이곳에서 확인하세요.';
+      collecting ? '아직 제출된 응답이 없습니다.' : '아직 기록이 없습니다. ' + saveLabel + ' 후 이곳에서 확인하세요.';
     layout.render?.();
     syncButtons();
   }
@@ -404,10 +509,11 @@
   }
   function csvCell(value) {
     const text = format(value);
-    const guard = typeof value === 'string' && /^[\s\uFEFF]*[=+\-@＝＋－＠]/.test(text);
+    const guard = (typeof value === 'string' || Array.isArray(value)) && /^[\s\uFEFF]*[=+\-@＝＋－＠]/.test(text);
     return '"' + (guard ? "'" : '') + text.replaceAll('"', '""') + '"';
   }
   $('csv').onclick = () => {
+    if (busy || !filtered.length || (collecting && !ownerView)) return;
     const lines = [fields.map(f => f.label), ...filtered.map(row => fields.map(f => row.values[f.id]))];
     download('\ufeff' + lines.map(line => line.map(csvCell).join(',')).join('\r\n'), 'csv', 'text/csv;charset=utf-8');
   };
@@ -451,6 +557,8 @@
         if (!visible) return !Object.hasOwn(record, f.id);
         if (!Object.hasOwn(record, f.id)) return false;
         if (f.type === 'checkbox') return typeof value === 'boolean' && (!f.required || value);
+        if (f.type === 'multiselect') return Array.isArray(value) && (!f.required || value.length > 0)
+          && value.length <= f.options.length && new Set(value).size === value.length && value.every(v => f.options.includes(v));
         if (value === '') return !f.required;
         if (f.type === 'number') return Number.isFinite(value);
         if (f.type === 'select') return f.options.includes(value);
@@ -458,5 +566,9 @@
       });
   }
   begin();
-  run();
+  if (collecting) {
+    loaded = true;
+    syncButtons();
+    window.addEventListener('pagehide', closeResults);
+  } else run();
 })();

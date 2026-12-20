@@ -1,4 +1,4 @@
-"""Build an offline work app. No hosting, credentials or network clients."""
+"""Prepare a QUICK upload or explicitly local app. Never deploy or contact a server."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +15,29 @@ from pathlib import Path
 from quick_guide import prepare, scan, share_args
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+# The standalone maker uses the same bootstrap. A local file, test server or
+# unrelated host must never receive an SDK request or record submissions.
+QUICK_BOOTSTRAP = """(() => {
+  const root = document.getElementById('app');
+  root.setAttribute('role', 'status');
+  if (!['http:', 'https:'].includes(location.protocol) || location.host !== 'quick.skhynix.com') {
+    root.textContent = 'QUICK 배포용 앱입니다. upload.zip을 QUICK에 올린 후 배포 주소에서 열어 주세요. 여기서는 입력이나 저장이 되지 않습니다.';
+    return;
+  }
+  root.textContent = 'QUICK DB 연결을 준비하고 있습니다.';
+  const sdk = document.createElement('script');
+  sdk.onerror = () => {
+    root.textContent = 'QUICK 연결에 실패했습니다. 배포 주소와 접속 권한을 확인한 뒤 새로고침하세요. 입력은 저장되지 않았습니다.';
+  };
+  sdk.onload = () => {
+    if (typeof quick === 'undefined' || typeof quick?.db?.collection !== 'function') return sdk.onerror();
+    root.removeAttribute('role');
+    root.textContent = '';
+    runQuickApp();
+  };
+  sdk.src = '/reserved/quick.js';
+  document.head.append(sdk);
+})();"""
 LOCAL = {
     "memory": "일시 사용. 새로고침하거나 닫으면 사라집니다.",
     "browser": "이 브라우저에 저장합니다. 같은 프로필과 주소에서 다시 여세요. 이동, 사이트 데이터 삭제, 비공개 창 종료 시 잃을 수 있으니 JSON으로 백업하세요.",
@@ -81,20 +104,23 @@ def configuration(job):
               msg + ".id에 고유한 영문 식별자를 쓰세요.")
         check(label(f.get("label")) and type(f.get("required", False)) is bool, msg + "의 label, required를 확인하세요.")
         t = f.get("type")
-        check(t in ("text", "number", "date", "select", "textarea", "checkbox"), msg + ".type을 확인하세요.")
+        check(t in ("text", "number", "date", "select", "textarea", "checkbox", "multiselect"), msg + ".type을 확인하세요.")
+        check(t != "multiselect" or kind == "survey", msg + ".multiselect는 survey 설문에서만 사용할 수 있습니다.")
         choices = f.get("options")
-        if t == "select":
-            check(isinstance(choices, list) and 1 <= len(choices) <= 200 and all(label(x) and x == x.strip() for x in choices)
-                  and len(set(choices)) == len(choices), msg + ".options는 서로 다른 선택지 목록입니다.")
+        if t in ("select", "multiselect"):
+            low, high = (2, 30) if t == "multiselect" else (1, 200)
+            check(isinstance(choices, list) and low <= len(choices) <= high
+                  and all(label(x) and x == x.strip() for x in choices) and len(set(choices)) == len(choices),
+                  msg + f".options에 양끝 공백 없이 120자 이내의 서로 다른 보기 {low}~{high}개를 입력하세요.")
         else:
-            check("options" not in f, msg + ".options는 select 전용입니다.")
+            check("options" not in f, msg + ".options는 select와 multiselect에서만 사용할 수 있습니다.")
         if "showIf" in f:
             rule = f["showIf"]
             check(isinstance(rule, dict) and rule.keys() == {"field", "equals"} and isinstance(rule["field"], str)
                   and any(rule["equals"] == x and type(x) is type(rule["equals"]) for x in seen.get(rule["field"], [])),
-                  msg + ".showIf에서 앞선 선택 문항과 실제 보기 값을 지정하세요.")
-        seen[key] = choices or ([True, False] if t == "checkbox" else [])
-    check(cfg.get("storage") in (None, *LOCAL), "로컬 저장 방식은 browser, sqlite, memory 중 하나입니다.")
+                  msg + ".showIf에서 앞선 select 또는 checkbox 문항과 실제 보기 값을 지정하세요.")
+        seen[key] = choices if t == "select" else ([True, False] if t == "checkbox" else [])
+    check(cfg.get("storage") in (None, "quick-db", *LOCAL), "저장 방식은 quick-db, browser, sqlite, memory 중 하나입니다.")
     return cfg
 
 
@@ -113,10 +139,12 @@ def builtin_view(kind):
 def render(cfg, store, css, js):
     check(not re.search(r"</style\b", css, re.I) and not re.search(r"</script\b", js, re.I),
           "화면 코드에 닫는 HTML 태그가 있습니다. 외부 문서나 스크립트를 직접 삽입하지 마세요.")
-    sdk = '<script src="/reserved/quick.js"></script>' if store == "quick-db" else ""
     origin = "'self'" if store in ("quick-db", "sqlite") else "'none'"
     font_policy = ""
-    scripts = "'unsafe-inline'" + (" 'self'" if sdk else "")
+    scripts = "'unsafe-inline'" + (" 'self'" if store == "quick-db" else "")
+    runtime = asset(f"store-{store}.js") + "\n" + js
+    if store == "quick-db":
+        runtime = QUICK_BOOTSTRAP + "\nfunction runQuickApp(){\n" + runtime + "\n}"
     cfg_js = json.dumps({**cfg, "storage": store}, ensure_ascii=False).replace("<", r"\u003c")
     accent = ":root{--accent:" + cfg["accent"] + "}" if "accent" in cfg else ""
     # Keep old snapshots reproducible. Only the new built-in view opts in to
@@ -131,12 +159,11 @@ def render(cfg, store, css, js):
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src {scripts}; style-src 'unsafe-inline'; connect-src {origin};{font_policy} img-src data: blob:">
 <title>{html.escape(cfg['title'])}</title><style>{css}
-{accent}</style></head><body><div id="app"></div>{sdk}
+{accent}</style></head><body><div id="app"></div>
 <script>
 'use strict';
 const CONFIG = {cfg_js};
-{asset(f'store-{store}.js')}
-{js}
+{runtime}
 </script></body></html>""".encode("utf-8")
 
 
@@ -155,16 +182,25 @@ def publish(path, files):
     return str(path)
 
 
-def local_build(args):
+def build_app(args):
     cfg = configuration(read_json(args.job))
-    storage = cfg.get("storage")
-    if not storage:
-        pick = "sqlite" if (cfg.get("days", 0) > 28 or cfg["kind"] == "tasks") else "browser"
-        return dict(status="needs_input", waitForUser=True, recommended=pick, choices=LOCAL,
-                    question="작성한 기록을 어디에 남길까요? 이 브라우저, 이 PC의 SQLite 파일, 저장 없는 일시 사용 중 골라 주세요. QUICK 공유는 나중에 따로 선택합니다.")
+    storage = cfg.get("storage") or "quick-db"
     css, js = (tuple((args.view / name).read_text(encoding="utf-8-sig") for name in ("ui.css", "ui.js"))
                if args.view else builtin_view(cfg["kind"]))
     check("// @layout" not in js, "맞춤 화면은 먼저 생성한 앱의 .work/ui.js와 ui.css를 복사해 사용하세요.")
+    if storage == "quick-db":
+        args.out = args.out or Path("work-app/outputs") / cfg["name"]
+        return prepare(args, cfg, bool(args.view), lambda store: render(cfg, store, css, js), guide, publish)
+    check(not any((args.access, args.team, args.department, args.user, args.ack_db_scope, args.shared_edit,
+                   args.reviewed_ui, args.used_bytes is not None, args.db_bytes is not None, args.db_days is not None)),
+          "로컬 저장 명세에는 QUICK 배포 옵션을 함께 지정할 수 없습니다. 공유본은 share로 따로 준비하세요.")
+    if args.days is not None:
+        check(args.days > 0, "사용 기간은 1일 이상이어야 합니다.")
+        cfg["days"] = args.days
+    if args.sensitive:
+        cfg["sensitive"] = True
+    if args.private_rows:
+        cfg["privateRows"] = True
     page = render(cfg, storage, css, js)
     scan(page)
     files = {"index.html": page, ".work/config.json": json.dumps(cfg, ensure_ascii=False, indent=2),
@@ -178,7 +214,9 @@ def local_build(args):
     instructions = f"{launcher} 파일을 열어 사용하세요." + (
         " Python 3.11 이상이 필요합니다. 실행 창에서 Ctrl+C를 누르면 종료됩니다. index.html을 따로 열지 마세요." if storage == "sqlite" else "")
     usage = {
-        "survey": "설문 작성에서 보기를 고릅니다. 조건에 맞는 문항만 나타납니다. 응답 결과에서 집계 기준을 바꿀 수 있습니다.",
+        "survey": "설문 작성에서 조건에 맞는 문항에 답하세요. 응답 결과에서 집계 기준을 바꿀 수 있습니다."
+                  + (" 복수선택은 해당하는 보기를 모두 고릅니다. 한 사람이 여러 보기에 집계될 수 있습니다."
+                     if any(f["type"] == "multiselect" for f in cfg["fields"]) else ""),
         "tasks": "새 과제를 등록합니다. 단계가 있는 과제는 보드에서 확인하고, 표에서 모든 항목을 비교합니다. 마감 임박은 오늘부터 3일 후까지입니다.",
         "checklist": "대상을 입력하고 판정을 고릅니다. 조건에 따라 추가 항목이 나타납니다. 점검 이력에서 건수를 눌러 기록을 걸러 보세요.",
         "collection": "자료를 등록하고 표의 열 제목을 눌러 정렬합니다.",
@@ -187,7 +225,7 @@ def local_build(args):
         ("시작하기", instructions), ("저장 위치", LOCAL[storage]),
         ("화면 사용", usage[cfg["kind"]] if not args.view else "맞춤 화면의 입력 항목과 필수 표시를 확인하세요."),
         ("기록 관리", "항목을 입력하고 저장한 다음 검색과 필터로 확인합니다. CSV는 표 확인용이고 JSON은 로컬 백업용입니다. 삭제 전 백업하세요."),
-        ("팀과 공유할 때", "이 폴더나 백업을 그대로 올리지 마세요. /work-app에 QUICK 공유본을 요청하면 저장 방식과 접근 범위를 확인합니다. 로컬 기록은 전송되지 않습니다."),
+        ("팀과 공유할 때", "이 폴더나 백업을 그대로 올리지 마세요. /work-app에 QUICK 공유본을 요청하면 기본적으로 QUICK DB를 사용하며 대상과 권한을 확인합니다. 기존 로컬 기록은 전송되지 않습니다."),
         ("보관 기간", "로컬 저장에는 QUICK 만료 기간이 적용되지 않습니다. QUICK은 사용자 전체 정적 파일 30MB 한도이며 앱 파일은 1MB 이하 365일, 1MB 초과~10MB 이하 28일, 10MB 초과 7일입니다. QUICK DB는 별도로 앱당 10MB, 최대 28일입니다.")])
     root = publish(args.out or Path("work-app/outputs") / cfg["name"], files)
     return dict(status="local_built", path=str(Path(root)/launcher), guide=str(Path(root)/"사용가이드.html"),
@@ -212,20 +250,24 @@ def main():
     build = commands.add_parser("build")
     build.add_argument("job", type=Path)
     build.add_argument("--view", type=Path, help="검토한 ui.css와 ui.js 폴더")
+    share_args(build, direct=True)
     share_args(commands.add_parser("share"))
     for cmd in commands.choices.values():
         cmd.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.command == "build":
-        return local_build(args)
+        return build_app(args)
     source = args.app / ".work"
     cfg = configuration(read_json(source / "config.json"))
     css, js = ((source / name).read_text(encoding="utf-8") for name in ("ui.css", "ui.js"))
     original = (args.app / "index.html").read_bytes()
-    check(cfg.get("storage") and original == render(cfg, cfg["storage"], css, js)
+    check(cfg.get("storage") in LOCAL and original == render(cfg, cfg["storage"], css, js)
           and hashlib.sha256(original).hexdigest() == (source / "index.sha256").read_text(encoding="ascii"),
           "제작 후 원본 또는 템플릿이 변경됐습니다. 수정 내용을 검토하고 새 위치에 다시 제작하세요.")
-    custom = (css, js) != builtin_view(cfg["kind"])
+    builtin = builtin_view(cfg["kind"])
+    if args.use_builtin_ui:
+        css, js = builtin
+    custom = (css, js) != builtin
     return prepare(args, cfg, custom, lambda store: render(cfg, store, css, js), guide, publish)
 
 

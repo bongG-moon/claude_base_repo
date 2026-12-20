@@ -103,6 +103,30 @@ class WorkAppSQLite(unittest.TestCase):
                                           "Content-Length": str(server.MAX_BODY + 1)}, status=413)
             self.assertEqual([], self.request())
 
+    def test_multiselect_roundtrip_only_for_registered_visible_options(self):
+        fields = [dict(id="group", type="select", options=["참가", "불참"]),
+                  dict(id="types", type="multiselect", options=["기초", "실습", "심화"], required=True,
+                       showIf={"field": "group", "equals": "참가"}),
+                  dict(id="requests", type="multiselect", options=["다음 달", "다음 주"])]
+        config = json.dumps({"fields": fields}, ensure_ascii=False)
+        self.index.write_text("<script>\nconst CONFIG = " + config + ";\n</script>", encoding="utf-8")
+        with self.running():
+            values = {"group": "참가", "types": ["기초", "실습"], "requests": []}
+            item = self.request("POST", body={"values": values})
+            self.assertEqual(values, item["values"])
+            route = "/api/records/" + item["id"]
+            for wrong in ([], "기초", ["기초", "기초"], ["등록 외"], [["기초"]], [1], [{}]):
+                with self.subTest(wrong=wrong):
+                    self.request("PUT", route, {"values": dict(values, types=wrong)}, status=400)
+            for invalid in (dict(values, group="불참"), dict(values, other=["기초"]),
+                            dict(values, requests=""), {"group": "참가", "requests": []}):
+                self.request("POST", body={"values": invalid}, status=400)
+            self.assertEqual([item], self.request())
+            hidden = {"group": "불참", "requests": ["다음 주"]}
+            self.request("PUT", route, {"values": hidden})
+        with self.running():
+            self.assertEqual([dict(item, values=hidden)], self.request())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -49,19 +51,131 @@ class WorkAppTest(unittest.TestCase):
         return self.cli("share", self.app, *args)
 
     def team(self, *args):
-        return self.share("--target", "quick-db", "--team", "팀 가", "--records", "exclude", "--shared-edit", *args)
+        survey = json.loads(self.job.read_text(encoding="utf-8"))["kind"] == "survey"
+        return self.share("--target", "quick-db", "--team", "팀 가", "--records", "exclude",
+                          "--ack-db-scope" if survey else "--shared-edit", *args)
+
+    def test_no_implicit_survey_or_public_privacy_waiver(self):
+        self.build()
+        self.assertEqual(self.share("--team", "A", "--shared-edit")["status"], "needs_input")
+        with self.assertRaises(ValueError):
+            self.share("--team", "A?", "--ack-db-scope")
+        for flag in ("--sensitive", "--private-rows"):
+            info = self.share("--target", "static", "--access", "public", flag)
+            self.assertEqual(info["status"], "review_required")
+        self.assertFalse(self.output.exists())
 
     def test_missing_choice_does_not_publish(self):
-        self.assertEqual(self.build(storage=None)["status"], "needs_input")
+        pending = self.build(storage=None)
+        self.assertEqual(pending["status"], "needs_input")
+        self.assertEqual(pending["target"], "quick-db")
+        self.assertEqual(len(pending["questions"]), 2)
+        self.assertIn("소유자", pending["questions"][1])
         self.assertFalse(self.app.exists())
         self.build()
-        for opts in [(), ("--target", "static", "--days", 3, "--access", "login"),
+        for opts in [(), ("--target", "static", "--days", 3, "--access", "restricted"),
                      ("--target", "quick-db", "--team", "팀", "--days", 1, "--records", "exclude"),
                      ("--target", "static", "--days", 1, "--records", "exclude")]:
             info = self.share(*opts)
             self.assertEqual(info["status"], "needs_input")
             self.assertTrue(info["questions"])
         self.assertFalse(self.output.exists())
+
+    def test_direct_quick_defaults_and_owner_setup(self):
+        self.job.write_text(json.dumps(dict(name="feedback", title="의견", kind="survey")), encoding="utf-8")
+        args = ("build", self.job, "--team", "팀 가", "--out", self.app)
+        pending = self.cli(*args)
+        self.assertEqual(len(pending["questions"]), 1)
+        self.assertFalse(self.app.exists())
+        result = self.cli(*args, "--ack-db-scope")
+        self.assertEqual(result["status"], "handoff_ready")
+        self.assertEqual((result["target"], result["records"]), ("quick-db", "exclude"))
+        self.assertEqual((result["requestedDays"], result["requestedDbDays"]), (28, 28))
+        self.assertFalse(result["serverEnforcedPrivacy"])
+        self.assertFalse(result["deployed"])
+        self.assertEqual(Path(result["ownerFile"]).read_text(encoding="utf-8"), "work-app-owner-v1")
+        self.assertIn("work-app-owner.txt", Path(result["handoff"]).read_text(encoding="utf-8"))
+        self.assertIn("소유자", Path(result["guide"]).read_text(encoding="utf-8"))
+        with ZipFile(result["path"]) as z:
+            self.assertEqual(set(z.namelist()), {"index.html", "quick-access.json"})
+            self.assertEqual(json.loads(z.read("quick-access.json")),
+                             {"login_required": True, "allowed_teams": ["팀 가"]})
+            raw = z.read("index.html")
+            self.assertIn(work_app.QUICK_BOOTSTRAP.encode(), raw)
+            self.assertIn(b'"storage": "quick-db"', raw)
+            self.assertFalse(Page(raw).sources)
+            self.assertNotIn(b"indexedDB", raw)
+
+    def test_all_services_default_to_quick_and_never_assume_edit_access(self):
+        for kind in ("tasks", "checklist", "collection"):
+            with self.subTest(kind=kind):
+                job = dict(name="service", title="업무", kind=kind)
+                self.job.write_text(json.dumps(job), encoding="utf-8")
+                args = ("build", self.job, "--access", "login", "--out", self.base / kind)
+                pending = self.cli(*args, "--ack-db-scope")
+                self.assertEqual(pending["status"], "needs_input")
+                self.assertEqual(pending["target"], "quick-db")
+                self.assertEqual(len(pending["questions"]), 1)
+                result = self.cli(*args, "--shared-edit")
+                self.assertEqual(result["status"], "handoff_ready")
+                self.assertNotIn("ownerFile", result)
+                with ZipFile(result["path"]) as z:
+                    self.assertEqual(json.loads(z.read("quick-access.json")), {"login_required": True})
+
+    def test_private_direct_build_cannot_silently_downgrade(self):
+        self.assertEqual(self.build(storage="quick-db", privateRows=True)["status"], "review_required")
+        self.job.write_text(json.dumps(dict(name="feedback", title="의견", kind="survey")), encoding="utf-8")
+        base = ("build", self.job, "--ack-db-scope", "--out", self.app)
+        for opts in [("--access", "public"), ("--sensitive",), ("--private-rows",),
+                     ("--days", "29"), ("--db-bytes", "10000001")]:
+            with self.subTest(opts=opts):
+                result = self.cli(*base, *opts)
+                self.assertEqual(result["status"], "review_required")
+                self.assertEqual(result["questions"], [])
+                self.assertFalse(self.app.exists())
+        self.assertEqual(self.cli(*base, "--access", "restricted")["status"], "needs_input")
+        self.build()
+        self.assertEqual(self.share("--team", "팀 가", "--ack-db-scope")["target"], "quick-db")
+
+    def test_legacy_or_custom_survey_needs_explicit_builtin_view(self):
+        self.build()
+        view = self.app / ".work"
+        (view / "ui.js").write_text("alert('legacy');", encoding="utf-8")
+        legacy = self.base / "legacy"
+        self.cli("build", self.job, "--view", view, "--out", legacy)
+        original = (legacy / "index.html").read_bytes()
+        opts = ("share", legacy, "--ack-db-scope", "--user", "U006", "--reviewed-ui")
+        result = self.cli(*opts)
+        self.assertEqual(result["status"], "review_required")
+        self.assertIn("--use-builtin-ui", result["reasons"][0])
+        self.assertFalse((legacy / "QUICK_배포").exists())
+        result = self.cli(*opts, "--use-builtin-ui")
+        self.assertEqual(result["status"], "handoff_ready")
+        with ZipFile(result["path"]) as z:
+            self.assertNotIn(b"alert('legacy');", z.read("index.html"))
+        self.assertEqual((legacy / "index.html").read_bytes(), original)
+
+    @unittest.skipUnless(shutil.which("node"), "Requires node for a simulated SDK bootstrap")
+    def test_quick_sdk_bootstrap_only_on_exact_origin(self):
+        mock = r"""
+const assert = require('node:assert/strict'), vm = require('node:vm');
+const bootstrap = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+for (const url of ['file:///index.html','http://localhost/app/', 'https://quick.skhynix.com.example.org/',
+                   'https://quick.skhynix.com:9000/app/', 'https://quick.skhynix.com/app/', 'http://quick.skhynix.com/app/']) {
+  const location = new URL(url);
+  let node, started = 0;
+  const root = {setAttribute(){}, removeAttribute(){}};
+  const context = {location,runQuickApp(){started++}, document:{getElementById:()=>root,
+    createElement:()=>({}),head:{append(el){node=el}}}};
+  vm.runInNewContext(bootstrap,context);
+  assert.equal(started,0);
+  if (location.host !== 'quick.skhynix.com') { assert.equal(node,undefined); continue; }
+  assert.equal(node.src,'/reserved/quick.js');
+  node.onload(); assert.equal(started,0);
+  context.quick={db:{collection(){}}};node.onload();assert.equal(started,1);
+}
+"""
+        subprocess.run(["node", "-e", mock], input=json.dumps(work_app.QUICK_BOOTSTRAP).encode(), check=True)
 
     def test_local_korean_font_in_page_only_and_default_size_tier(self):
         for kind in work_app.PRESETS:
@@ -100,7 +214,8 @@ class WorkAppTest(unittest.TestCase):
             self.assertEqual(json.loads(z.read("quick-access.json")),
                              {"login_required": True, "allowed_teams": ["팀 가"]})
             raw = z.read("index.html")
-            self.assertEqual(Page(raw).sources, ["/reserved/quick.js"])
+            self.assertFalse(Page(raw).sources)
+            self.assertIn(work_app.QUICK_BOOTSTRAP.encode(), raw)
             self.assertNotIn(b"mysecret", raw)
             self.assertNotIn(b"/api/records", raw)
             self.assertNotIn(b"indexedDB", raw)
@@ -189,3 +304,28 @@ class WorkAppTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.build(**job)
         self.assertFalse(self.app.exists())
+
+    def test_multiselect_spec_in_survey_and_shared_page(self):
+        field = dict(id="topics", label="선택 과목", type="multiselect", required=True,
+                     options=["공정", "품질"])
+        for options in ([], ["한 개"], ["A", "A"], ["A", " B"], ["A", {}], ["A", "B" * 121],
+                        [str(i) for i in range(31)]):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "options"):
+                self.build(fields=[dict(field, options=options)])
+        for kind in ("tasks", "checklist", "collection"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "survey"):
+                self.build(kind=kind, fields=[field])
+        with self.assertRaisesRegex(ValueError, "showIf"):
+            self.build(fields=[field, dict(id="why", label="이유", type="text",
+                                           showIf=dict(field="topics", equals="공정"))])
+        self.assertFalse(self.app.exists())
+        fields = [dict(id="use", label="참여", type="checkbox"),
+                  dict(field, showIf=dict(field="use", equals=True)),
+                  dict(field, id="interests", required=False, options=[str(i) for i in range(30)])]
+        self.build(fields=fields, storage="sqlite", days=7)
+        self.assertIn("복수선택", (self.app / "사용가이드.html").read_text(encoding="utf-8"))
+        upload = self.team()
+        self.assertEqual(upload["status"], "handoff_ready")
+        for page in (self.app / "index.html", self.output / "upload/index.html"):
+            config = page.read_text(encoding="utf-8").split("const CONFIG = ", 1)[1].split(";\n", 1)[0]
+            self.assertEqual(json.loads(config)["fields"], fields)

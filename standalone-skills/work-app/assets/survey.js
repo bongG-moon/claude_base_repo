@@ -1,10 +1,10 @@
 function installLayout() {
   const work = document.querySelector('.workspace'), intro = document.querySelector('.intro');
-  const editor = work.querySelector('.editor'), results = work.querySelector('.summary');
-  const records = work.querySelector('.records');
+  const editor = work.querySelector('.editor'), results = $('overview').closest('.summary');
+  const records = $('listHeading').closest('.records');
   const tabs = node('div', undefined, 'switcher');
-  const start = actionButton('showForm', '설문 작성', () => show(false));
-  const review = actionButton('showResults', '응답 결과', () => show(true));
+  const start = actionButton('showForm', '설문 작성', collecting ? closeResults : () => show(false));
+  const review = actionButton('showResults', collecting ? '관리자 결과' : '응답 결과', collecting ? loadResults : () => show(true));
   tabs.append(start, review);
   const cover = node('div', undefined, 'cover');
   const art = node('div',undefined,'paper-art');
@@ -33,8 +33,7 @@ function installLayout() {
   info.append(node('span','필수 응답'), caption);
   progress.append(info, meter);
   toolbar.append(tabs,progress);
-  if (shared || storage === 'memory') cover.after($('storage'));
-  else work.after($('storage'));
+  cover.after($('storage'));
   const count = node('span', '', 'question-count');
   $('heading').after(count);
   const submit = $('save');
@@ -59,10 +58,16 @@ function installLayout() {
     });
   }
   function show(result) {
+    if (collecting) {
+      if (result) {
+        work.append(results, records);
+        document.querySelector('header').append($('refresh'));
+      } else detached.append(results, records, $('refresh'));
+    }
     editor.hidden = result;
-    progress.hidden = result || !caption.textContent;
+    progress.hidden = result || submitted || !caption.textContent;
     results.hidden = !result;
-    records.hidden = !result || aggregateOnly;
+    records.hidden = !result;
     start.setAttribute('aria-pressed', String(!result));
     review.setAttribute('aria-pressed', String(result));
     work.classList.toggle('view-results', result);
@@ -75,7 +80,7 @@ function installLayout() {
       fieldBox(f).dataset.number = String(++shown).padStart(2, '0');
       if (!f.required) continue;
       total++;
-      if (f.type === 'checkbox' ? control.checked : control.value.trim() !== '') answered++;
+      if (!unanswered(readValue(f))) answered++;
     }
     count.textContent = '총 ' + shown + '문항';
     progress.hidden = editor.hidden || !total;
@@ -84,7 +89,13 @@ function installLayout() {
     caption.textContent = total ? answered + ' / ' + total : '';
   }
   return {
-    change,
+    change, show,
+    confirmSubmission() {
+      $('heading').textContent = '응답을 제출했습니다.';
+      start.textContent = '제출 완료';
+      progress.hidden = count.hidden = $('entry').hidden = true;
+      editor.append(node('p','QUICK DB에 저장됐습니다. 이 창을 닫아도 됩니다.'));
+    },
     begin(row) {
       show(false);
       change();
@@ -92,6 +103,8 @@ function installLayout() {
       if (!row) submit.replaceChildren('응답 제출하기',icon('arrow'));
       if (row) tabs.scrollIntoView({block:'nearest'});
     },
-    render() { review.textContent = '응답 결과 (' + rows.length.toLocaleString('ko-KR') + ')'; }
+    render() {
+      if (!collecting) review.textContent = (CONFIG.previewQuick ? '집계 예시 (' : '응답 결과 (') + rows.length.toLocaleString('ko-KR') + ')';
+    }
   };
 }

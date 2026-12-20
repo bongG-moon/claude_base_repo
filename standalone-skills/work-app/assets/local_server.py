@@ -18,6 +18,35 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
+def multi_fields(page):
+    # work_app.render embeds the configured fields as a single JSON line.
+    # Read data only, never execute the page or depend on a separate .work folder.
+    match = re.search(rb"\nconst CONFIG = ([^\r\n]+);\r?\n", page)
+    fields = json.loads(match[1])["fields"] if match else []
+    return {f["id"]: f for f in fields if f["type"] == "multiselect"}
+
+
+def validate_values(values, multi):
+    for key, value in values.items():
+        if key in ("__proto__", "prototype", "constructor") or isinstance(value, dict):
+            raise ValueError
+        if isinstance(value, list) and key not in multi:
+            raise ValueError
+    for key, field in multi.items():
+        rule = field.get("showIf")
+        if rule and (type(values.get(rule["field"])) is not type(rule["equals"])
+                     or values[rule["field"]] != rule["equals"]):
+            if key in values:
+                raise ValueError
+            continue
+        selected = values.get(key)
+        if (not isinstance(selected, list) or (field.get("required") and not selected)
+                or len(selected) > len(field["options"])
+                or any(not isinstance(v, str) or v not in field["options"] for v in selected)
+                or len(set(selected)) != len(selected)):
+            raise ValueError
+
+
 class LocalApp(ThreadingHTTPServer):
     allow_reuse_address = False
 
@@ -28,6 +57,7 @@ class LocalApp(ThreadingHTTPServer):
         if index.resolve() != index or self.db.resolve() != self.db:
             raise ValueError("연결된 파일을 사용할 수 없습니다.")
         self.page = index.read_bytes()
+        self.multi = multi_fields(self.page)
         self.db.parent.mkdir(mode=0o700, exist_ok=True)
         with closing(sqlite3.connect(self.db)) as db:
             db.execute("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
@@ -98,9 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(raw.decode("utf-8"))
                 if not isinstance(data, dict) or set(data) != {"values"} or not isinstance(data["values"], dict):
                     raise ValueError
-                if any(k in ("__proto__", "prototype", "constructor") or isinstance(v, (dict, list))
-                       for k, v in data["values"].items()):
-                    raise ValueError
+                validate_values(data["values"], self.server.multi)
                 payload = encode(data["values"]).decode("utf-8")
         with closing(sqlite3.connect(self.server.db)) as db, db:
             if self.command == "GET":
