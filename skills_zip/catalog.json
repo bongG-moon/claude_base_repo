@@ -292,6 +292,20 @@
       "files": 14
     },
     {
+      "slug": "work-app",
+      "file": "work-app.zip",
+      "name": "설문과 과제관리 웹앱 만들기",
+      "description": "설문, 과제 관리, 현장 점검, 자료 취합을 위한 세로 스크롤 웹앱을 만듭니다. 화면 폭에 따라 입력과 결과 배치가 달라집니다. PC에서 사용하고 요청 시 QUICK 공유용 파일과 보관 안내를 받습니다.",
+      "packageId": "work-app",
+      "runtimeRequired": false,
+      "type": "Skill",
+      "legacyAlias": false,
+      "installName": "work-app",
+      "sha256": "04c47c17e72e0f5a7d8a25cbebd08ba9fd7fe2e8b271bf9dbc00b19a7dbd10e5",
+      "size": 542406,
+      "files": 29
+    },
+    {
       "slug": "work-context-catalog",
       "file": "work-context-catalog.zip",
       "name": "내 업무 지도 만들기",
@@ -395,7 +409,7 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "d28a28ee9155d1b55a1b91e2648d798bcf2bf653fe8499178185f7266f8aacc9",
+    "SHA256SUMS.txt": "28d96fa0c794367fb47a29d0ff873a869c6df18f09f329a3f6a787f93b3ee473",
     "asset-factory.zip": "222138b9eb0f67a884cf3d3ab4fec6d7f5eed3f66ceb7025c84f28b6401969dc",
     "datalake-query.zip": "094cc77a96687b586be26c6fed1c46936d1cceb1abf7cfc4f44621b6cb9e8ee2",
     "ehub-query.zip": "02ec8d577977049ddd715739c2eae415efc6b19474a18ef10f4c05681820a5bb",
@@ -416,8 +430,9 @@
     "web-api-discovery.zip": "06666a6c7da16a4fedf29bb95ca3c3f1456af7a9e4b7e14377d5821e8aed9610",
     "web-interface.zip": "d2e1d281b950525e4fb28d4864301f29f99352c8b7baf6e4865660dbd4e0f4fa",
     "website-rebuild.zip": "d55fc3361d19b4771a38d0867a948dd893b1aace3685e91af089f35f23259c63",
+    "work-app.zip": "04c47c17e72e0f5a7d8a25cbebd08ba9fd7fe2e8b271bf9dbc00b19a7dbd10e5",
     "work-context-catalog.zip": "17a937610836bc21e8cbf5a17fcf66888bc71a5ca76c6c83a76b95f36c56aa18",
     "workflow-review.zip": "d0d3a17876c89070df9abffcb8269ca62002df5405010aafecfff5ef4e4bc6bc",
-    "등록_설치_안내.html": "b8f09b62de006fc2be95e43d05b1ac1dc7952c92c7018be5a884d7444f2e2eb7"
+    "등록_설치_안내.html": "2701280d95222a60fee21195fbf30626d1bb4bc9b53659832a9e24bd1a45f837"
   }
 }

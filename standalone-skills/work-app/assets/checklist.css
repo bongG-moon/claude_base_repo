@@ -1,0 +1,63 @@
+#app.checklist {--page-width:850px}
+.ribbon {display:flex;align-items:center;justify-content:space-between;gap:1rem}
+#toLog {display:inline-flex;gap:.5rem;align-items:center;color:var(--accent);flex:none;border-color:var(--line)}
+#storage {margin:1rem 0 0;background:#eaf0fd;color:#284480;padding:.8rem 1rem;border-radius:10px}
+.workspace {grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:1.55rem;margin-top:1.4rem}
+.panel {padding:clamp(1.15rem,3.3vw,2rem)}
+.editor {grid-row:auto;padding-top:0}
+#heading,#listHeading,.switcher button,.actions .primary,.verdict .choices button {display:flex;align-items:center;gap:.5rem;justify-content:center}
+#heading {justify-content:start;border-bottom:1px solid var(--line);padding:1.3rem 0;margin-bottom:1.4rem}
+#heading svg {color:var(--accent)}
+#inputs {grid-template-columns:repeat(2,minmax(0,1fr));gap:1.35rem 1.2rem}
+.field {grid-column:1/-1}
+.field:is([data-type=text],[data-type=number],[data-type=date]):not(.followup) {grid-column:auto}
+.field label {gap:.65rem;font-size:1rem}
+.field input:not([type=checkbox]) {min-height:48px;font-size:1rem}
+.verdict .choices {gap:.85rem;margin-top:.65rem}
+.verdict .choices button {font-size:1.08rem;min-height:64px;gap:.75rem;font-weight:680}
+.verdict .choices button::after {content:"";width:14px;height:14px;border-radius:50%;border:1.5px solid #b8c1d2;margin-left:.25rem;flex:none}
+.verdict .choices button[aria-pressed=true]::after {border-color:currentColor;box-shadow:inset 0 0 0 3px var(--soft);background:currentColor}
+.ok {--accent:#08735a;--soft:#e4f7f0}
+.warn {--accent:#b4421b;--soft:#fff0e6}
+.verdict .choices :is(.warn,.ok) {color:var(--accent)}
+.verdict .choices button[aria-pressed=true] {background:var(--soft);border-color:var(--accent)}
+.followup {border-left:3px solid var(--accent);padding-left:1.1rem}
+.actions {justify-content:flex-end}
+.actions .primary {flex:0 1 13rem}
+#listHeading {scroll-margin-top:2rem}
+#meters {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.35rem}
+#meters button {display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex:1 1 7rem;background:#f6f8fc;border:1px solid transparent;padding:.75rem 1.1rem;color:var(--sub)}
+#meters button[aria-pressed=true],#meters button:hover {color:var(--accent);background:var(--soft);border-color:var(--accent)}
+#meters button span::before {content:"";display:inline-block;background:var(--accent);height:.52rem;width:.52rem;border-radius:50%;margin-right:.46rem}
+#meters strong {color:var(--accent);font-weight:740;font-size:1.55rem;line-height:1.25}
+#meters small {width:100%}
+.records .filters {margin:1rem 0 1.25rem}
+.log-item {display:flex;align-items:flex-start;gap:1rem;padding:1.2rem .25rem;border-top:1px solid var(--line)}
+.log-body {min-width:0;flex:1}
+.log-body p {margin-top:.38rem;font-size:.9rem;line-height:1.55;white-space:pre-line}
+.log-body p b {margin-right:.3rem;font-weight:600}
+.badge {padding:.26rem .75rem;background:var(--soft);color:var(--accent);border-radius:7px;font-size:.855rem;font-weight:670;max-width:28%}
+.log-actions {display:flex;margin-top:-.55rem}
+.log-actions button {padding:.38rem;min-width:44px;border-color:transparent;color:var(--sub)}
+.log-actions button:last-child {color:#ab3c26}
+@media(max-width:640px){
+  .ribbon {align-items:start}
+  #toLog {font-size:.8rem;padding:.45rem .6rem}
+  #inputs {grid-template-columns:minmax(0,1fr);gap:1rem}
+  #heading {margin-bottom:1.1rem;padding:1.15rem 0}
+  #meters {gap:.4rem}
+  #meters button {flex-basis:4.5rem;flex-direction:column;align-items:start;padding:.7rem .6rem;font-size:.83rem}
+  #meters button span::before {margin-right:.3rem;width:.44rem;height:.44rem}
+  .actions .primary {flex:1}
+  .verdict .choices {gap:.55rem}
+  .verdict .choices button {font-size:1rem;min-height:54px;gap:.4rem}
+  .verdict .choices button::after {display:none}
+  .records .row {display:grid;grid-template-columns:auto 1fr auto}
+  .switcher {grid-column:1/3;width:fit-content}
+  .switcher button {padding:.4rem .6rem}
+  #csv {font-size:.8rem;padding:.4rem .55rem}
+  .log-item {gap:.65rem;flex-wrap:wrap;padding-bottom:.45rem}
+  .log-actions {flex-basis:100%;justify-content:end;margin:0}
+  .log-body {font-size:.94rem}
+}
+@media(max-width:375px){#csv svg,.switcher svg,#toLog svg {display:none}}

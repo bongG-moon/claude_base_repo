@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'none'">
+<title>Work App | 업무 앱 만들기</title>
+<style id="typeface">@@TYPEFACE@@</style>
+<style>
+:root {
+  --accent:#3457da; --ink:#19233d; --sub:#586781; --line:#dce2ed;
+  --soft:color-mix(in srgb,var(--accent) 7%,white);
+  font:16px/1.5 "Pretendard Variable",Pretendard,"Work App KR","Malgun Gothic",sans-serif;
+  color:var(--ink); background:#f4f6fb; letter-spacing:-.025em; word-break:keep-all
+}
+* {box-sizing:border-box}
+body,h1,p,fieldset {margin:0}
+header,.bar,.types label,button,.brand,.status,.palette,.storage,.choice,.caption {display:flex;align-items:center}
+header {height:68px;background:white;border-bottom:1px solid var(--line);justify-content:space-between;padding:0 3.5vw}
+.brand {font-size:20px;font-weight:800;gap:10px;letter-spacing:-.04em}
+.brand svg {width:35px;height:35px;background:var(--accent);color:white;border-radius:11px;padding:6px}
+.status {font-size:13px;color:var(--sub);gap:8px;font-weight:600}
+.status::before {content:"";background:#139876;box-shadow:0 0 0 4px #e4f7f2;width:7px;height:7px;border-radius:50%}
+main {display:grid;grid-template-columns:minmax(330px,365px) minmax(0,1fr);gap:clamp(16px,2.5vw,44px);
+  max-width:1600px;padding:26px 3.5vw 38px;margin:auto;align-items:start}
+form {display:grid;gap:18px;min-width:0;padding:2px 0}
+h1 {font-size:26px;letter-spacing:-.05em}
+p {color:var(--sub);font-size:14px}
+fieldset {border:0;min-width:0;padding:0}
+legend,.caption,summary,.choice>span {font-size:14px;font-weight:700;padding:0}
+legend,.caption {margin-bottom:7px}
+.types,.fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.types label,.storage label {cursor:pointer;position:relative;gap:9px;background:white;padding:11px 13px;
+  border:1px solid var(--line);border-radius:11px;font-size:14px;font-weight:650;justify-content:flex-start}
+.types svg,.brand svg,button svg {fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.types svg {width:20px;height:20px;color:var(--sub)}
+.types label:has(:checked) svg {color:inherit}
+.types label:has(:checked),.storage label:has(:checked) {
+  border-color:var(--accent);color:var(--accent);background:var(--soft);box-shadow:inset 0 0 0 .5px var(--accent)}
+.types input,.palette input {position:absolute;opacity:0;width:1px;height:1px}
+label:has(input[type=radio]:focus-visible),button:focus-visible,summary:focus-visible,input:not([type=radio]):focus-visible {
+  outline:3px solid color-mix(in srgb,var(--accent) 43%,transparent);outline-offset:2px}
+input,button {font:inherit;color:inherit;letter-spacing:inherit;accent-color:var(--accent);margin:0}
+input:not([type=radio]) {background:white;width:100%;border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;font-size:14px;min-width:0}
+.caption small {margin-left:6px;font-size:12px;color:var(--sub);font-weight:500}
+.copy {display:grid;gap:12px}
+summary {cursor:pointer;list-style:none;display:flex;align-items:center;gap:7px}
+summary::after {content:"";width:7px;height:7px;border:solid var(--sub);border-width:0 1.7px 1.7px 0;
+  transform:rotate(45deg);margin-left:auto;margin-right:5px}
+details[open] summary::after {transform:rotate(225deg)}
+summary span {color:var(--accent);font-size:13px}
+details {border-block:1px solid var(--line);padding:14px 0}
+.fields {padding-top:13px}
+.fields label {color:var(--sub);font-size:12px}
+.fields input {display:block;margin-top:4px;color:var(--ink)}
+.fields label:only-child,.fields label:last-child:nth-child(odd) {grid-column:1/-1}
+.choice {justify-content:space-between;gap:10px}
+.palette {gap:10px}
+.palette label {position:relative;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;cursor:pointer;background:var(--color)}
+.palette label:has(:checked)::before {content:"";display:block;width:5px;height:10px;
+  transform:translateY(-1px) rotate(45deg);border:solid white;border-width:0 2px 2px 0}
+.storage {gap:8px}
+.storage label {flex:1}
+.storage input {width:15px;height:15px}
+#hint,#feedback,.bar p {font-size:13px;line-height:1.55}
+#hint {margin-top:8px}
+button {width:100%;border:none;border-radius:11px;padding:14px;justify-content:center;gap:8px;
+  color:white;background:var(--accent);font-weight:700;cursor:pointer;box-shadow:0 5px 13px color-mix(in srgb,var(--accent) 17%,transparent)}
+button:hover {filter:brightness(.93)}
+#feedback {margin-top:10px;color:var(--accent);overflow-wrap:anywhere}
+#feedback:empty {display:none}
+section {position:sticky;top:14px;min-width:0;background:white;box-shadow:0 10px 32px #1a31530a;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.bar {padding:14px 20px;gap:10px;flex-wrap:wrap;justify-content:space-between;border-bottom:1px solid var(--line)}
+.bar b {font-size:15px;display:flex;align-items:center;gap:9px}
+.bar b::before {content:"";width:14px;height:10px;border:1.8px solid var(--accent);border-radius:3px;box-shadow:0 5px 0 -4px white,0 6px 0 -4px var(--accent)}
+iframe {display:block;border:0;width:100%;height:clamp(560px,calc(100dvh - 179px),1080px);background:#f6f8fc}
+@media(max-width:900px) {
+  main {grid-template-columns:minmax(0,1fr);max-width:720px}
+  .types {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .types label {padding:10px 6px;justify-content:center}
+  section {position:static}
+  .bar {padding:13px 15px;gap:4px 14px}
+}
+@media(max-width:600px) {
+  header {height:57px;padding:0 5vw}
+  main {padding:18px 5vw}
+  h1 {font-size:23px}
+  .types {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bar p {font-size:12px}
+  .storage label {padding:11px 8px;gap:6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 14h6v6h-6zM4 14h6v6H4zM17 3v8m-4-4h8"/></svg>Work App</div>
+  <span class="status">오프라인 사용</span>
+</header>
+<main>
+  <form id="maker" autocomplete="off">
+    <div><h1>업무 앱 만들기</h1><p>양식을 고르고 내 업무에 맞게 바꿔 보세요.</p></div>
+    <fieldset>
+      <legend>앱 유형</legend>
+      <div class="types">
+        <label><input type="radio" name="kind" value="survey" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4H4v17h16V4h-2M9 2h6v4H9zM8 13l3 3 5-6"/></svg>설문 조사</label>
+        <label><input type="radio" name="kind" value="checklist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l2 2 4-5M12 6h9M3 16l2 2 4-5M12 16h9"/></svg>체크리스트</label>
+        <label><input type="radio" name="kind" value="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h4v11H3zM10 4h4v16h-4zM17 4h4v7h-4z"/></svg>과제 관리</label>
+        <label><input type="radio" name="kind" value="collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M3 14h18M10 9v11"/></svg>자료 취합</label>
+      </div>
+    </fieldset>
+    <div class="copy">
+      <label><span class="caption">앱 제목</span><input id="title" maxlength="120" required></label>
+      <label><span class="caption">안내 문구 <small>선택</small></span><input id="description" maxlength="500" placeholder="앱을 사용하는 방법을 안내하세요."></label>
+    </div>
+    <details id="labels">
+      <summary>항목 이름 편집 <span id="count"></span></summary>
+      <div class="fields" id="fields"></div>
+    </details>
+    <div class="choice">
+      <span id="paletteLabel">강조 색상</span>
+      <div class="palette" role="radiogroup" aria-labelledby="paletteLabel" id="palette"></div>
+    </div>
+    <fieldset>
+      <legend>기록 저장 방식</legend>
+      <div class="storage">
+        <label><input type="radio" name="storage" value="browser" checked>브라우저 저장</label>
+        <label><input type="radio" name="storage" value="memory">임시 사용</label>
+      </div>
+      <p id="hint"></p>
+    </fieldset>
+    <div>
+      <button id="download" type="submit"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>앱 내려받기</button>
+      <p id="feedback" role="status"></p>
+    </div>
+  </form>
+  <section aria-label="미리보기">
+    <div class="bar"><b>미리보기</b><p>미리보기에 입력한 기록은 설정을 바꾸면 사라집니다.</p></div>
+    <iframe id="preview" title="업무 앱 미리보기" sandbox="allow-scripts allow-forms"></iframe>
+  </section>
+</main>
+<script id="data" type="application/json">@@BUNDLE@@</script>
+<script>@@SCRIPT@@</script>
+</body>
+</html>

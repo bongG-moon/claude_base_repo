@@ -1,15 +1,19 @@
-# Company Harness
+# Claude Code 독립 스킬
 
-기존 Claude Code가 사용자의 업무 맥락과 선호를 기억하고, 검증된 업무 절차를 다시 사용하도록 돕는 개인화 하네스입니다. 모델을 재훈련하지 않으며 기존 모델 연결과 개인 자료를 유지합니다.
+[독립 스킬 22개 전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-skills/individual-skills-20261220.zip) | [HTML 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-skills/Claude-Code-Skills-Guide.html) | [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v2026.12.20-skills)
 
-처음이라면 **[사용자 안내서](docs/Company-Agent-사용자-안내서.html)**를 여세요. 설치, 기억과 지식의 차이, 개인 스킬, 학습 내역, Claude Code 명령어와 단축키를 한 파일에서 볼 수 있습니다. 인터넷 없이 읽을 수 있으며 Noto Sans KR을 포함합니다.
+## 업무 앱 만들기
 
-## 하네스 없이 시작하기
+- **Claude Code로 맞춤 제작**　[work-app.zip](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-skills/work-app.zip)을 풀고 `INSTALL.md`를 따라 설치하세요. 입력 항목과 조건을 지정하고 브라우저, PC 파일(SQLite), 임시 사용 중 저장 방식을 고릅니다.
+- **브라우저에서 바로 제작**　[Work-App.html](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-work-app/Work-App.html)을 열고 기본 양식의 제목, 항목 이름과 색상을 바꾼 후 앱을 내려받으세요. [사용 안내 포함 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-work-app/work-app-standalone.zip)도 있습니다.
 
-[개별 스킬 설치 안내](skills_zip/등록_설치_안내.html)에서 필요한 ZIP만 골라 설치합니다. 한 스킬의 결과를 다른 스킬에 전달할 때는 이미 나온 요약이나 파일 위치만 사용합니다. 전체 묶음 설치, 공통 서버, 상시 후크가 필요하지 않습니다.
+## 개별 스킬로 시작하기
+
+전체 묶음을 풀고 `Claude_Code_스킬_가이드.html`에서 필요한 스킬만 선택하세요. 개별 ZIP을 풀고 `INSTALL.md`에 따라 설치합니다. 한 스킬의 결과를 다른 스킬에 전달할 때는 이미 나온 요약이나 파일 위치만 사용합니다. 전체 설치, 공통 서버, 상시 후크가 필요하지 않습니다.
 
 | 하고 싶은 일 | 독립 스킬 | 요청 예시 |
 | --- | --- | --- |
+| 업무 앱 만들기 | `work-app` | 팀 개선 과제를 담당자와 기한별로 관리할 보드를 만들어줘. |
 | 보고서 기획 | `report-planner` | 팀장이 결정할 사항과 장별 근거를 중심으로 보고 목차를 짜줘. |
 | 기존 보고서 갱신 | `report-refresh` | 기존 양식에서 새 실적에 해당하는 부분만 갱신하고 변경 내역을 보여줘. |
 | 보고서 수치 검증 | `report-audit` | 보고 수치와 원자료를 대조해서 차이가 나는 곳을 찾아줘. |
@@ -25,9 +29,14 @@
 
 어느 작업 폴더에서나 사용하려면 개인 범위에 설치합니다. 업무 지도를 요청하면 현재 Claude Code 프로필에 남은 대화를 읽고 어떤 자료를 조회하고 집계해 무엇을 작성했는지 정리합니다. 설치한 프로젝트의 `work-context-catalog/outputs` 아래에 회차별로 저장합니다. 개인 설치는 Claude 설정 폴더 기준입니다. `/workflow-review`는 진행 중인 대화가 기본입니다. 점검만으로 개인 기억, 지식이나 스킬을 변경하지 않습니다.
 
-**2026년 12월 15일 배포본**　[내 업무 지도 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261215/work-context-catalog.zip) | [업무 지도 초보자 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261215/work-context-catalog-guide.html) | [전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261215/individual-skills-1.5.2-20261215.zip) | [스킬 가이드 HTML](https://github.com/bongG-moon/claude_base_repo/releases/download/v1.5.2-skills-20261215/Claude-Code-Skills-Guide.html)
+[내 업무 지도 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-skills/work-context-catalog.zip) | [업무 지도 초보자 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.20-skills/work-context-catalog-guide.html) | [독립 스킬 변경 사항](docs/releases/individual-skills-20261220.md) | [별도 앱 사용법](docs/releases/work-app-20261220.md)
 
-업무 지도만 설치하려면 `work-context-catalog.zip`을 받으세요. 전체 ZIP을 풀고 가이드를 열면 독립 스킬 21개와 별도 도구 2개 중 필요한 파일을 선택할 수 있습니다. [변경 사항](docs/releases/individual-skills-20261215.md)과 [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v1.5.2-skills-20261215)도 확인하세요. 기본 하네스는 **1.5.2**를 유지합니다.
+<details>
+<summary>이전 하네스 사용자를 위한 문서</summary>
+
+기존 Claude Code가 사용자의 업무 맥락과 선호를 기억하고, 검증된 업무 절차를 다시 사용하도록 돕는 개인화 하네스입니다. 모델을 재훈련하지 않으며 기존 모델 연결과 개인 자료를 유지합니다.
+
+처음이라면 **[사용자 안내서](docs/Company-Agent-사용자-안내서.html)**를 여세요. 설치, 기억과 지식의 차이, 개인 스킬, 학습 내역, Claude Code 명령어와 단축키를 한 파일에서 볼 수 있습니다. 인터넷 없이 읽을 수 있으며 Noto Sans KR을 포함합니다.
 
 ## 기본 하네스와 개별 스킬
 
@@ -107,3 +116,5 @@ deploy/                설치, 보존, 패키징과 배포 검사
 docs/                  사용자 안내서와 운영 문서
 tests/                 기능과 경계 회귀검사
 ```
+
+</details>
