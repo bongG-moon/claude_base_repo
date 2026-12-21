@@ -1,0 +1,23 @@
+{
+  "chart": {
+    "version": "4.4.9",
+    "source": "https://registry.npmjs.org/chart.js/-/chart.js-4.4.9.tgz",
+    "entry": "dist/chart.umd.js",
+    "sourceSha256": "de315773454b6076b63990bfa05ce5155a37f71992c87d7bb5f9a2ea698697ef",
+    "license": "MIT",
+    "sha256": "6f913ad9b988cabfb6818cf3ead04aeea9ead2195b9cdf7e05d64e0fd069b9fa"
+  },
+  "xlsx": {
+    "version": "0.18.5",
+    "source": "https://registry.npmjs.org/xlsx/-/xlsx-0.18.5.tgz",
+    "entry": "xlsx.mjs",
+    "sourceSha256": "992eec8c1a888e7f6c9b2a3cbba014bedade473da4cbd8fc9bb95de56a87f222",
+    "license": "Apache-2.0",
+    "sha256": "4ef5824dad2a8e687ffaf3024df9a71c311b1b0f1499fbec0a4d50e10d2cecb6"
+  },
+  "lake": {
+    "version": "1.0.27-alpha.1",
+    "source": "lakes-quick (internal, reviewed ES module required)",
+    "sha256": null
+  }
+}

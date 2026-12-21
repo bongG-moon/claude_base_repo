@@ -311,6 +311,28 @@ def external_packages(root, contract):
     return rows, artifacts
 
 
+def validate_browser_modules(selected):
+    """Check the exact bytes being packed. Do not run any packaged code."""
+    base = 'skills/work-app/assets/modules/'
+    manifest = json.loads(selected[base + 'manifest.json'][1])
+    expected = {'chart': '4.4.9', 'xlsx': '0.18.5', 'lake': '1.0.27-alpha.1'}
+    files = {base + 'manifest.json'}
+    if set(manifest) != set(expected):
+        raise ValueError('work-app 브라우저 모듈 목록을 확인하세요.')
+    for name, version in expected.items():
+        row = manifest[name]
+        if row.get('version') != version or not row.get('source'):
+            raise ValueError(f'{name} 모듈 출처 또는 버전 오류')
+        if name == 'lake' and row.get('sha256') is None:
+            continue
+        key = base + name + '.js'
+        files.add(key)
+        if key not in selected or digest(selected[key][1]) != row.get('sha256'):
+            raise ValueError(f'{name} 모듈 SHA-256 불일치')
+    if files != {p for p in selected if p.startswith(base)}:
+        raise ValueError('미등록 브라우저 파일을 배포할 수 없습니다.')
+
+
 def build(root, standard, stage, metadata_path):
     standard = no_links(standard)
     standards = standard_files(standard)
@@ -329,6 +351,8 @@ def build(root, standard, stage, metadata_path):
         path.write_bytes(raw)
     for slug, info in active.items():
         selected, links = source_files(slug, info, tree)
+        if slug == 'work-app':
+            validate_browser_modules(selected)
         entry = f'source/skills/{slug}/SKILL.md'
         original = selected[f'skills/{slug}/SKILL.md'][1].decode('utf-8-sig')
         install_name = slug
@@ -338,7 +362,7 @@ def build(root, standard, stage, metadata_path):
                  'install_scope.py': standards['scripts/install_scope.py']}
         files.update({'source/' + name: raw for name, (_, raw) in selected.items()})
         files['PACKAGE_SOURCE.json'] = encoded({
-            'sourceMode': 'working-tree', 'sourceVersion': version, 'primarySkill': slug,
+            'sourceMode': 'working-tree', 'sourceVersion': info.get('sourceVersion', version), 'primarySkill': slug,
             'sourcePreserved': True, 'textNormalization': TEXT_NORMALIZATION,
             'runtimeRequired': info['runtimeRequired'],
             'distributionStandard': {'sha256': standard_sha, 'files': standard_hashes,

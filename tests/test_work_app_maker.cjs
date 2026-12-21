@@ -45,7 +45,8 @@ async function testSharedApp(browser, html) {
       });
       await p.goto(app);
       await p.locator('#save').waitFor();
-      assert.equal(await p.locator('#rows,#csv,#total').count(),0);
+      const privateControls = p.locator('#rows,#csv,#total,#tools,#backup,#restore,#file');
+      assert.equal(await privateControls.count(),0);
       if(actor==='owner') {
         await p.click('#showResults');
         await p.waitForSelector('#rows tr');
@@ -54,6 +55,10 @@ async function testSharedApp(browser, html) {
         for (const who of ['A','B']) assert((await p.locator('#rows').innerText()).includes('의견 '+who));
         await p.selectOption('#dimension','question1');
         assert.match(await p.locator('#chart .stat').first().textContent(),/50%/);
+        assert(await p.isVisible('#tools'));
+        assert.equal(await p.locator('#backup,#restore,#file').count(),3);
+        await p.click('#showForm');
+        assert.equal(await privateControls.count(),0);
       } else {
         await p.click('button[data-value="만족"]');
         const boxes = p.locator('[data-type=multiselect] input[type=checkbox]');
@@ -65,7 +70,7 @@ async function testSharedApp(browser, html) {
         await p.waitForFunction(()=>document.querySelector('#heading').textContent.includes('제출했습니다'));
         await p.click('#showResults');
         await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('확인하세요'));
-        assert.equal(await p.locator('#rows,#csv,#total').count(),0);
+        assert.equal(await privateControls.count(),0);
       }
     } finally { await ctx.close(); }
   }
@@ -141,19 +146,46 @@ async function check(browser) {
   assert.equal(await preview.locator('#inputs .field').count(),4);
   await p.locator('.q-open').nth(1).click();
   assert.equal(await options.count(),3);
+  const description=await p.inputValue('#description');
+  await p.fill('#description','{"hosttype":"lake","accessKey":"EXAMPLE","secretKey":"EXAMPLE"}');
+  await p.click('#download');
+  assert.match(await p.innerText('#feedback'),/인증 정보/);
+  assert(!await p.isVisible('#sharing'));
+  await p.fill('#description',description);
   await p.click('#download');
   await p.locator('#sharing').waitFor();
+  assert(await p.isVisible('#ownerSetup'));
+  assert(!await p.isVisible('#noSecrets'));
   assert.equal(await p.inputValue('#scope'),'');
   await p.click('#saveQuick');
   assert.equal(downloads,0);
   await p.selectOption('#scope','allowed_teams');
+  for (const width of [390,320,1380]) {
+    await p.setViewportSize({width,height:900});
+    assert(await p.locator('#sharing').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  }
   await p.fill('#allowNames','*');
   await p.check('#ackScope');
   await p.click('#saveQuick');
+  assert(!await p.locator('#ownerIncluded').evaluate(e=>e.checkValidity()));
+  assert.equal(downloads,0);
+  await p.check('#ownerIncluded');
+  await p.click('#saveQuick');
   assert(await p.isVisible('#shareError'));
   assert.equal(downloads,0);
+  for (const value of ['테스트용','개인 테스트','가상 조직, 테스트용']) {
+    await p.fill('#allowNames',value);
+    assert(!await p.isChecked('#ownerIncluded'));
+    assert(!await p.isChecked('#ackScope'));
+    await p.check('#ownerIncluded');
+    await p.check('#ackScope');
+    await p.click('#saveQuick');
+    assert.match(await p.innerText('#shareError'),/실제 조직명/);
+    assert.equal(downloads,0);
+  }
   await p.fill('#allowNames','시험 A팀, 시험 B팀');
   assert(!await p.isChecked('#ackScope'));
+  await p.check('#ownerIncluded');
   await p.check('#ackScope');
   const [zip] = await Promise.all([p.waitForEvent('download'),p.click('#saveQuick')]);
   assert.equal(zip.suggestedFilename(),'upload.zip');
@@ -163,7 +195,7 @@ async function check(browser) {
 import json,zipfile,sys
 with zipfile.ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
-    assert set(z.namelist())=={'index.html','quick-access.json'}
+    assert z.namelist()==['index.html','quick-access.json']
     assert json.loads(z.read('quick-access.json'))=={'login_required':True,'allowed_teams':['시험 A팀','시험 B팀']}
     page=z.read('index.html').decode()
     assert '/reserved/quick.js' in page and 'work-app-owner.txt' in page
@@ -179,6 +211,31 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   assert.equal(marker.suggestedFilename(),'work-app-owner.txt');
   assert.equal(fs.readFileSync(await marker.path(),'utf8'),'work-app-owner-v1');
   await p.click('#closeShare');
+  await p.click('label:has([name=kind][value=tasks])');
+  await p.click('#download');
+  assert(!await p.isVisible('#ownerSetup'));
+  assert(await p.isVisible('#noSecrets'));
+  await p.selectOption('#scope','allowed_users');
+  await p.fill('#allowNames','000123');
+  await p.check('#ownerIncluded');
+  await p.check('#ackScope');
+  await p.selectOption('#scope','login');
+  assert.equal(await p.inputValue('#allowNames'),'');
+  assert(!await p.isVisible('#ownerIncluded'));
+  assert(!await p.isChecked('#ackScope'));
+  await p.check('#ackScope');
+  const [loginZip]=await Promise.all([p.waitForEvent('download'),p.click('#saveQuick')]);
+  const loginPath=path.join(temp,'login.zip');
+  await loginZip.saveAs(loginPath);
+  execFileSync('python',['-X','utf8','-B','-c',`
+import json,zipfile,sys
+with zipfile.ZipFile(sys.argv[1]) as z:
+    assert z.testzip() is None
+    assert z.namelist()==['index.html','quick-access.json']
+    assert json.loads(z.read('quick-access.json'))=={'login_required':True}
+`,loginPath]);
+  await p.click('#closeShare');
+  await p.click('label:has([name=kind][value=survey])');
   await p.click('label:has([name=storage][value=browser])');
   const [download] = await Promise.all([p.waitForEvent('download'),p.click('#download')]);
   const output=path.join(temp,'survey.html');
@@ -186,7 +243,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   const raw=fs.readFileSync(output,'utf8');
   assert.equal(raw.match(/<\/script>/g).length,1);
   assert(!raw.includes('window.scrollBy'));
-  assert.equal(downloads,3);
+  assert.equal(downloads,4);
   await p.goto(pathToFileURL(output).href);
   assert.equal(await p.title(),'교육 의견 </script> & 과정별 조사');
   await p.setViewportSize({width:390,height:900});

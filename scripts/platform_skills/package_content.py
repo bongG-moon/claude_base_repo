@@ -105,7 +105,7 @@ def make_guide(slug, info, install_name, version):
     dependency = ('이 ZIP 하나에 작업 지침과 실행 자료가 들어 있습니다. 별도 하네스 설치는 필요하지 않으며, 아래 프로그램이나 연결은 사용하는 기능에 따라 필요합니다.'
                   if not info['runtimeRequired'] else
                   f'Company Agent {version} 소스를 기준으로 작성했습니다. 해당 기능을 제공하는 기존 설치와 활성 세션이 필요합니다. 이 ZIP은 하네스·후크·작업자·MCP 연결을 설치하지 않습니다. 일반 Claude에 ZIP만 복사해도 모든 기능이 동작하는 독립 도구가 아닙니다.')
-    return f'''# {info['displayName']} — 설치와 사용
+    guide = f'''# {info['displayName']} — 설치와 사용
 
 {info['desc']}
 
@@ -151,3 +151,15 @@ P&T AI SQUARE의 같은 도구에서 새 버전을 등록합니다. 새 원본 `
 
 설치 위치 참고: https://code.claude.com/docs/en/skills
 '''
+    if slug == "work-app":
+        guide += """
+## Windows에서 Work App 설치
+
+이 파일은 스킬 설치용입니다. QUICK에는 이 스킬이 별도로 만든 upload.zip만 올리세요.
+
+- Claude Code 프로젝트는 위 설치기로 설치합니다. PowerShell에서 압축을 해제한 폴더의 install_skill.py에 `--scope project --project-dir "실제 업무 폴더" --yes`를 지정합니다. 경로만 점검하려면 먼저 `--dry-run`을 추가합니다.
+- Codex 프로젝트는 수동으로 설치합니다. 업무 폴더 아래 `.agents/skills/work-app/`을 만들고 ZIP 최상위의 모든 파일과 source 폴더를 그대로 복사합니다. 기존 폴더는 덮어쓰지 마세요. Codex에서 `$work-app`으로 호출하고 명령의 `${CLAUDE_SKILL_DIR}`는 실제로 설치한 work-app 폴더의 절대 경로로 바꿉니다.
+
+Codex 경로 안내 https://developers.openai.com/codex/skills/
+"""
+    return guide

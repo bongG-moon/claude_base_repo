@@ -59,7 +59,8 @@ details {position: relative}
 summary {list-style: none}
 summary::-webkit-details-marker {display: none}
 summary::after {content: ""; width: 6px; height: 6px; display: inline-block; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-3px) rotate(45deg); margin-left: .75rem}
-.menu {position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; background: white; width: 12rem; padding: .5rem; border: 1px solid var(--line); box-shadow: 0 8px 28px #17292814; border-radius: 12px}
+.menu {position: absolute; top: calc(100% + 8px); right: 0; z-index: 5; background: white; width: min(18rem, 100vw - 3rem); padding: .5rem; border: 1px solid var(--line); box-shadow: 0 8px 28px #17292814; border-radius: 12px}
+.menu p {font-size:.875rem; line-height:1.5; color:var(--sub); margin:.25rem .65rem .55rem; word-break:keep-all}
 .menu button {display: block; width: 100%; text-align: left; border-color: transparent}
 main {padding-top:clamp(1.65rem,4vw,2.65rem)}
 h1 {font-size:clamp(1.7rem,4vw,2.25rem);line-height:1.25;letter-spacing:-.048em;font-weight:790;text-wrap:balance}

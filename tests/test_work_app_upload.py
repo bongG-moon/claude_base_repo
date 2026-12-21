@@ -46,14 +46,47 @@ for (const rules of [null, [], {}, {login_required:'true'}, {login_required:fals
   assert.throws(() => quickUploadZip('test', rules));
 }
 for (const list of [[], null, 7, '팀', [''], [null], [34], [' 팀'], ['A', 'B '], ['*'], ['A?'],
-                    ['<EMP_NO>'], ['X\nY'], Array(1), ['가'.repeat(101)]]) {
+                    ['<EMP_NO>'], ['X\nY'], Array(1), ['가'.repeat(101)], ['개인 테스트'], ['테스트용'],
+                    ['가상 조직','개인_테스트용'], ['로그인한 사용자 전체'], ['팀명'], ['A,B'], ['---']]) {
   assert.throws(() => quickUploadZip('test', {login_required:true, allowed_teams:list}));
 }
+for (const value of ['이름','테스트용','본인','A B','EMP_NO','000123,001234']) {
+  assert.throws(() => quickUploadZip('test', {login_required:true, allowed_users:[value]}));
+}
+assert.deepEqual(quickAccess({login_required:true, allowed_users:['U006','000123']}).allowed_users,['U006','000123']);
 for (const page of [null, {}, '', '  ']) assert.throws(() => quickUploadZip(page, {login_required:true}));
-for (const fake of ['Bearer EXAMPLE','password=example','postgresql://example','api_key: example']) {
+for (const fake of ['Bearer EXAMPLE','password=example','postgresql://example','api_key: example',
+                   'accessKey=EXAMPLE','secretKey=EXAMPLE','access_key_id=EXAMPLE','secret_access_key=EXAMPLE']) {
   assert.throws(() => quickUploadZip(fake, {login_required:true}), /인증 정보/);
   assert.throws(() => quickUploadZip('test', {login_required:true, allowed_users:[fake]}), /인증 정보/);
 }
+const nested = JSON.stringify({hosttype:'lake',accessKey:'EXAMPLE',secretKey:'EXAMPLE'});
+assert.throws(() => checkCredentials(JSON.parse(nested)), /인증 정보/);
+assert.throws(() => checkCredentials({fields:[{options:['A',nested]}]}), /인증 정보/);
+assert.throws(() => quickUploadZip(JSON.stringify({description:nested}), {login_required:true}), /인증 정보/);
+""")
+
+    def test_readback_rejects_corruption_wrong_scope_or_unexpected_entries(self):
+        self.run_js("""
+(async()=>{
+  const rule={login_required:true};
+  const bytes = new Uint8Array(await quickUploadZip('test',rule).arrayBuffer());
+  verifyQuickZip(bytes,rule);
+  assert.throws(()=>verifyQuickZip(bytes,{...rule,allowed_users:['000123']}));
+  const restricted={...rule,allowed_teams:['설비 기술']};
+  const other = new Uint8Array(await quickUploadZip('test',restricted).arrayBuffer());
+  assert.throws(()=>verifyQuickZip(other,rule));
+  const start=new DataView(bytes.buffer).getUint32(bytes.length-6,true);
+  assert.throws(()=>verifyQuickZip(bytes.slice(0,-2),rule));
+  for (const pos of [14,30,30+'index.html'.length,start+16,start+46,bytes.length-12]) {
+    const bad=bytes.slice();
+    bad[pos]^=1;
+    assert.throws(()=>verifyQuickZip(bad,rule));
+  }
+  const duplicate=bytes.slice(), recordSize=46+'index.html'.length;
+  duplicate.set(bytes.subarray(start,start+recordSize),start+recordSize);
+  assert.throws(()=>verifyQuickZip(duplicate,rule));
+})().catch(error=>{console.error(error);process.exitCode=1;});
 """)
 
     def test_limits_are_on_uncompressed_utf8_bytes(self):

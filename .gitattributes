@@ -5,5 +5,6 @@ outputs/work-app-*/Work-App.html -text
 company-agent-plugin/resources/manuals/Company-Agent-사용자-안내서.html -text
 # Preserve pinned third-party hashes across Windows and Linux checkouts.
 standalone-skills/**/assets/vendor/** -text -whitespace
+standalone-skills/work-app/assets/modules/*.js -text -whitespace
 company-agent-plugin/skills/**/assets/vendor/** -text -whitespace
 standalone-skills/**/upstream/** -text -whitespace

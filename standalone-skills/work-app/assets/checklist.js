@@ -88,6 +88,7 @@ function installLayout() {
       p.append(node('b',f.label + ' '), document.createTextNode(format(row.values[f.id])));
       main.append(p);
     }
+    attachments?.render(main, row.values);
     const edit = actionButton('', '수정', () => editRecord(row));
     const del = actionButton('', '삭제', () => removeRecord(row));
     const actions = node('div',undefined,'log-actions');

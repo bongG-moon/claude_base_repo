@@ -61,8 +61,13 @@ function installLayout() {
     if (collecting) {
       if (result) {
         work.append(results, records);
-        document.querySelector('header').append($('refresh'));
-      } else detached.append(results, records, $('refresh'));
+        document.querySelector('header').append($('refresh'), $('tools'), $('file'));
+      } else {
+        $('tools').open = false;
+        $('file').value = '';
+        $('file').onchange = null;
+        detached.append(results, records, $('refresh'), $('tools'), $('file'));
+      }
     }
     editor.hidden = result;
     progress.hidden = result || submitted || !caption.textContent;

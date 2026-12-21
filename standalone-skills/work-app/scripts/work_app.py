@@ -12,7 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from quick_guide import prepare, scan, share_args
+from quick_guide import prepare, scan, scan_fields, share_args
+import quick_modules
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 # The standalone maker uses the same bootstrap. A local file, test server or
@@ -99,6 +100,7 @@ def configuration(job):
         check(isinstance(f, dict) and not f.keys() - {"id", "label", "type", "options", "required", "showIf"},
               msg + "에 지원하지 않는 설정이 있습니다.")
         key = f.get("id")
+        check(not isinstance(key, str) or key.lower() != "attachments", "attachments는 첨부용 예약 필드입니다.")
         check(isinstance(key, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,47}", key)
               and key not in seen and key not in ("constructor", "prototype", "toString", "hasOwnProperty"),
               msg + ".id에 고유한 영문 식별자를 쓰세요.")
@@ -121,6 +123,7 @@ def configuration(job):
                   msg + ".showIf에서 앞선 select 또는 checkbox 문항과 실제 보기 값을 지정하세요.")
         seen[key] = choices if t == "select" else ([True, False] if t == "checkbox" else [])
     check(cfg.get("storage") in (None, "quick-db", *LOCAL), "저장 방식은 quick-db, browser, sqlite, memory 중 하나입니다.")
+    scan_fields(cfg)
     return cfg
 
 
@@ -131,19 +134,31 @@ def asset(name):
 def builtin_view(kind):
     """Embed just the selected workspace, including in a later QUICK export."""
     css, js = asset("ui.css"), asset("ui.js")
+    js = js.replace("// @record-tools", asset("record-tools.js"))
     if kind == "collection":
         return css, js.replace("// @layout", "function installLayout() { return {}; }")
     return css + "\n" + asset(kind + ".css"), js.replace("// @layout", asset(kind + ".js"))
 
 
 def render(cfg, store, css, js):
+    if store == "quick-db":
+        if cfg.get("attachments"):
+            js = js.replace("// @attachments", asset("attachments.js"))
+            css += "\n" + asset("attachments.css")
+        if cfg.get("modules"):
+            js = js.replace("// @optional", asset("optional.js"))
     check(not re.search(r"</style\b", css, re.I) and not re.search(r"</script\b", js, re.I),
           "화면 코드에 닫는 HTML 태그가 있습니다. 외부 문서나 스크립트를 직접 삽입하지 마세요.")
     origin = "'self'" if store in ("quick-db", "sqlite") else "'none'"
+    if store == "quick-db" and cfg.get("s3"):
+        origin += " " + cfg["s3"]["origin"]
     font_policy = ""
     scripts = "'unsafe-inline'" + (" 'self'" if store == "quick-db" else "")
     runtime = asset(f"store-{store}.js") + "\n" + js
     if store == "quick-db":
+        tools = asset("record-tools.js")
+        if cfg["kind"] != "survey" and (tools not in js or js.count("connectRecordTools(") < 2):
+            runtime += "\n;(() => {\n" + tools + "\n" + asset("custom-tools.js") + "\n})();"
         runtime = QUICK_BOOTSTRAP + "\nfunction runQuickApp(){\n" + runtime + "\n}"
     cfg_js = json.dumps({**cfg, "storage": store}, ensure_ascii=False).replace("<", r"\u003c")
     accent = ":root{--accent:" + cfg["accent"] + "}" if "accent" in cfg else ""
@@ -187,11 +202,13 @@ def build_app(args):
     storage = cfg.get("storage") or "quick-db"
     css, js = (tuple((args.view / name).read_text(encoding="utf-8-sig") for name in ("ui.css", "ui.js"))
                if args.view else builtin_view(cfg["kind"]))
-    check("// @layout" not in js, "맞춤 화면은 먼저 생성한 앱의 .work/ui.js와 ui.css를 복사해 사용하세요.")
+    check("// @layout" not in js and "// @record-tools" not in js,
+          "맞춤 화면은 먼저 생성한 앱의 .work/ui.js와 ui.css를 복사해 사용하세요.")
     if storage == "quick-db":
         args.out = args.out or Path("work-app/outputs") / cfg["name"]
-        return prepare(args, cfg, bool(args.view), lambda store: render(cfg, store, css, js), guide, publish)
-    check(not any((args.access, args.team, args.department, args.user, args.ack_db_scope, args.shared_edit,
+        return prepare(args, cfg, bool(args.view), lambda store, options: render({**cfg, **options}, store, css, js), guide, publish,
+                       managed_view=not args.view or js == builtin_view(cfg["kind"])[1])
+    check(not any((quick_modules.requested(args), args.access, args.team, args.department, args.user, args.owner_included, args.ack_db_scope, args.shared_edit,
                    args.reviewed_ui, args.used_bytes is not None, args.db_bytes is not None, args.db_days is not None)),
           "로컬 저장 명세에는 QUICK 배포 옵션을 함께 지정할 수 없습니다. 공유본은 share로 따로 준비하세요.")
     if args.days is not None:
@@ -268,7 +285,8 @@ def main():
     if args.use_builtin_ui:
         css, js = builtin
     custom = (css, js) != builtin
-    return prepare(args, cfg, custom, lambda store: render(cfg, store, css, js), guide, publish)
+    return prepare(args, cfg, custom, lambda store, options: render({**cfg, **options}, store, css, js), guide, publish,
+                   managed_view=js == builtin[1])
 
 
 if __name__ == "__main__":

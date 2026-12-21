@@ -135,8 +135,11 @@ dialog .bar {padding:0 0 12px}
 #ownerSetup p {margin-top:9px;overflow-wrap:anywhere}
 #ownerMarker {color:var(--accent);background:#fff;border:1px solid var(--line);margin-top:9px;width:100%}
 .boundary {padding:12px 14px;background:#fff6e9;color:#783e0d;border-radius:10px;line-height:1.5}
-#scopeCheck {display:flex;gap:10px;font-size:14px;font-weight:650;cursor:pointer}
-#scopeCheck input {flex:none;width:18px;height:18px;margin-top:2px}
+.agreement {display:flex;gap:10px;font-size:14px;font-weight:650;cursor:pointer}
+.agreement input {flex:none;width:18px;height:18px;margin-top:2px}
+#shareHelp {padding:0;border:0}
+#shareHelp p {margin-top:7px;overflow-wrap:anywhere}
+#ownerSetup a {color:var(--accent);font-weight:650}
 #saveQuick {background:var(--accent);color:white;padding:13px}
 #shareError {color:#a41e3c}
 #shareDone {background:#e8f7f1;color:#155343;padding:14px;border-radius:10px}
@@ -223,7 +226,7 @@ dialog .bar {padding:0 0 12px}
   <form id="shareForm" autocomplete="off">
     <div class="bar"><h2 id="sharingTitle">QUICK 공유 설정</h2>
       <button id="closeShare" type="button" aria-label="공유 설정 닫기">×</button></div>
-    <p>배포 후 같은 주소에서 입력한 기록이 한곳에 모입니다. 앱별 최대 10MB, 28일까지 보관하므로 만료 전에 필요한 기록을 내려받으세요.</p>
+    <p>같은 앱에 제출한 기록은 QUICK DB에 최대 10MB, 28일까지 보관됩니다. 만료 전에 데이터 관리에서 직접 전체 JSON을 백업하세요.</p>
     <div class="scopeFields">
       <label><span class="caption">누가 앱을 열 수 있나요?</span>
         <select id="scope" required>
@@ -236,18 +239,27 @@ dialog .bar {padding:0 0 12px}
       </label>
       <label id="allowList" hidden><span class="caption" id="allowCaption"></span>
         <input type="text" id="allowNames" aria-describedby="separator" disabled maxlength="4000">
-        <small id="separator">여러 개는 쉼표로 구분합니다.</small>
+        <small id="separator">여러 개는 쉼표로 구분하세요. ‘테스트용’ 등 사용 목적은 입력하지 마세요.</small>
       </label>
-      <p id="scopeInfo">선택한 대상에게 앱 화면의 접근을 허용합니다.</p>
+      <p id="scopeInfo" aria-live="polite"></p>
+      <label class="agreement" id="ownerCheck" hidden><input id="ownerIncluded" type="checkbox" disabled>앱 소유자가 허용 대상에 포함되는지 확인했습니다.</label>
     </div>
     <details id="ownerSetup" open>
       <summary>설문 결과는 앱 소유자가 확인합니다</summary>
-      <p>소유자는 QUICK의 Secrets 관리에서 <b>work-app-owner.txt</b> 파일을 만들고 <b>work-app-owner-v1</b>을 입력하세요. 비밀번호나 토큰은 필요 없습니다.</p>
-      <p>배포한 설문에서 ‘관리자 결과’를 누르면 QUICK이 이 파일의 읽기 권한을 확인합니다. 확인 후에만 집계와 원문, CSV를 볼 수 있습니다.</p>
+      <p>소유자가 <a href="http://quick.skhynix.com/reserved/secrets/" target="_blank" rel="noopener noreferrer">QUICK Secrets</a>의 본인 사번 영역에 <b>work-app-owner.txt</b>를 등록하세요. 내용은 <b>work-app-owner-v1</b> 한 줄입니다. 비밀번호나 토큰은 필요 없습니다.</p>
+      <p>배포한 설문에서 ‘관리자 결과’를 누르면 소유자 확인 후 집계, 개별 응답, CSV와 데이터 관리 메뉴가 열립니다.</p>
       <button id="ownerMarker" type="button">소유자 확인용 TXT 내려받기</button>
     </details>
+    <p id="noSecrets">이 앱에는 upload.zip만 필요합니다. QUICK DB 인증 JSON은 등록하지 않습니다.</p>
+    <details id="shareHelp">
+      <summary>업로드, 접근 오류와 복원 안내</summary>
+      <p>upload.zip에는 index.html과 quick-access.json만 들어 있습니다. 접근 설정과 데이터 백업 JSON은 Secrets에 올리지 마세요.</p>
+      <p>‘403 Not allowed user’가 표시되면 소속과 허용 명단부터 확인하세요. 접근 설정을 빼면 앱이 공개될 수 있습니다.</p>
+      <p>새 앱 이름으로 기존 기록이 자동 이전되지 않습니다. 같은 이름으로 다시 배포하려면 앱 이름과 데이터 백업을 확인하세요. 재배포로 DB 보존 기간이 늘어난다고 가정하지 마세요.</p>
+      <p>복원은 이름과 양식이 같은 빈 앱에서만 가능합니다. 다른 참여자의 입력을 중지하세요. 일부만 저장됐을 때는 재시도 전에 기록을 확인하세요.</p>
+    </details>
     <p class="boundary" id="scopeWarning"></p>
-    <label id="scopeCheck"><input id="ackScope" type="checkbox" required><span id="ackText"></span></label>
+    <label id="scopeCheck" class="agreement"><input id="ackScope" type="checkbox" required><span id="ackText"></span></label>
     <p id="shareError" hidden role="alert"></p>
     <p id="shareDone" hidden role="status"></p>
     <button type="submit" id="saveQuick">업로드용 ZIP 내려받기</button>

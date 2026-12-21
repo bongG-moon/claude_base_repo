@@ -295,15 +295,15 @@
       "slug": "work-app",
       "file": "work-app.zip",
       "name": "설문과 과제관리 웹앱 만들기",
-      "description": "설문, 과제 관리, 현장 점검, 자료 취합용 웹앱을 만들고 기본으로 QUICK DB에 기록할 업로드 파일을 준비합니다. 개인 PC에서만 사용하는 앱도 만듭니다.",
+      "description": "설문, 과제 관리, 현장 점검, 자료 취합용 웹앱과 QUICK 업로드 파일을 만듭니다. 막대 차트와 엑셀 저장, 공동 기록의 파일 첨부를 선택할 수 있고 개인 PC 전용 앱도 지원합니다.",
       "packageId": "work-app",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "work-app",
-      "sha256": "7abed171c8909e5e00cac0b50aaea605cabeaedd7d516232b425b1ff5a881c7c",
-      "size": 547379,
-      "files": 29
+      "sha256": "0dc687b41fde6960173f3c4dd1c50774ec3989cf8c8fc116113206647c9dab9b",
+      "size": 876684,
+      "files": 39
     },
     {
       "slug": "work-context-catalog",
@@ -409,7 +409,7 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "01e0fde231a655251becadc6327c3528f67cbcd6d19010d943e14e4c79efd89c",
+    "SHA256SUMS.txt": "4f84bd13e2023ed12acafdef92b6ecca0afd5898a73c521fb67da36a83356723",
     "asset-factory.zip": "222138b9eb0f67a884cf3d3ab4fec6d7f5eed3f66ceb7025c84f28b6401969dc",
     "datalake-query.zip": "094cc77a96687b586be26c6fed1c46936d1cceb1abf7cfc4f44621b6cb9e8ee2",
     "ehub-query.zip": "02ec8d577977049ddd715739c2eae415efc6b19474a18ef10f4c05681820a5bb",
@@ -430,9 +430,9 @@
     "web-api-discovery.zip": "06666a6c7da16a4fedf29bb95ca3c3f1456af7a9e4b7e14377d5821e8aed9610",
     "web-interface.zip": "d2e1d281b950525e4fb28d4864301f29f99352c8b7baf6e4865660dbd4e0f4fa",
     "website-rebuild.zip": "d55fc3361d19b4771a38d0867a948dd893b1aace3685e91af089f35f23259c63",
-    "work-app.zip": "7abed171c8909e5e00cac0b50aaea605cabeaedd7d516232b425b1ff5a881c7c",
+    "work-app.zip": "0dc687b41fde6960173f3c4dd1c50774ec3989cf8c8fc116113206647c9dab9b",
     "work-context-catalog.zip": "17a937610836bc21e8cbf5a17fcf66888bc71a5ca76c6c83a76b95f36c56aa18",
     "workflow-review.zip": "d0d3a17876c89070df9abffcb8269ca62002df5405010aafecfff5ef4e4bc6bc",
-    "등록_설치_안내.html": "46341a47403fbd0e8e6d3885cf1355338bae7d020f6a2937cfcce103d8797663"
+    "등록_설치_안내.html": "4f1e04055b609d5b2cc3821315267c95e9060e4252785032c042d82c78aa154d"
   }
 }

@@ -3,6 +3,7 @@
 // Substitute once. Text supplied in the form can never become another token,
 // HTML markup or a script end tag. The storage module comes only from the bundle.
 function renderApp(bundle, font, cfg, preview) {
+  checkCredentials(cfg);
   const storage = preview ? 'memory' : cfg.storage;
   const [css, js] = bundle.views[cfg.kind];
   const values = {
@@ -102,8 +103,11 @@ function start() {
     $('preview').srcdoc = html;
   }
   function changed(index=-1, delay=0) {
+    clearTimeout(notice);
     $('feedback').textContent = '';
     clearTimeout(timer);
+    try { checkCredentials(draft); }
+    catch (error) { $('feedback').textContent = error.message; return; }
     const valid = draft.kind!=='survey' || questions.validate(false);
     $('previewState').hidden = valid;
     if (valid) timer = setTimeout(()=>preview(index), delay);
@@ -121,7 +125,7 @@ function start() {
     }
     if (event.target.name === 'storage') {
       storageInfo();
-      $('feedback').textContent = '';
+      changed();
       return;
     }
     if ($('questions').contains(event.target)) {
@@ -148,6 +152,8 @@ function start() {
       return;
     }
     const cfg = settings();
+    try { checkCredentials(cfg); }
+    catch (error) { $('feedback').textContent = error.message; return; }
     if (cfg.storage === 'quick-db') {
       share(cfg);
       return;

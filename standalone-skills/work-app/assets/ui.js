@@ -38,6 +38,7 @@
     '<header><div class="identity"><span class="logo" aria-hidden="true"></span><b id="category"></b></div>',
     '<span id="location"></span><button id="refresh" aria-label="목록 새로고침" title="목록 새로고침"></button>',
     '<details id="tools"><summary>데이터 관리</summary><div class="menu">',
+    '<p>검색 조건과 관계없이 전체를 백업합니다. 자동 백업은 없습니다.</p>',
     '<button id="backup">전체 JSON 백업</button><button id="restore">빈 목록에 복원</button></div></details>',
     '<input type="file" id="file" accept=".json,application/json" hidden></header>',
     '<main><div class="intro"><h1 id="title"></h1><p id="description"></p></div>',
@@ -101,7 +102,6 @@
       $('tools').querySelector('summary').focus();
     }
   });
-  $('tools').hidden = shared;
   $('app').className = kind;
   $('category').textContent = category;
   $('location').textContent = locationName;
@@ -251,6 +251,7 @@
     th.append(button);
     $('headers').append(th);
   }
+  if (CONFIG.attachments) $('headers').append(node('th', '첨부'));
   if (!collecting) $('headers').append(node('th', '관리'));
   dimensions.forEach(f => $('dimension').add(new Option(f.label, f.id)));
   if (dimensions.some(f => f.id === 'status')) $('dimension').value = 'status';
@@ -258,6 +259,9 @@
   $('filter').hidden = !dimensions.length;
 
   // @layout
+  // @attachments
+  // @optional
+  let optional, attachments;
   const layout = installLayout();
 
   function begin(row) {
@@ -279,11 +283,12 @@
     $('heading').textContent = noun + (row ? ' 수정' : ' 입력');
     $('save').textContent = row ? '수정 저장' : saveLabel;
     branch();
+    attachments?.begin(row);
     layout.begin?.(row);
     if (row) focusField(fields[0]);
   }
   function editRecord(row) {
-    if (!busy && loaded && (!dirty || confirm('작성 중인 내용을 지우고 선택한 기록을 수정할까요?'))) begin(row);
+    if (!busy && loaded && (!(dirty || attachments?.dirty()) || confirm('작성 중인 내용을 지우고 선택한 기록을 수정할까요?'))) begin(row);
   }
   function removeRecord(row) {
     if (!busy && loaded && confirm('이 ' + noun + ' 한 건을 삭제할까요? 삭제 후 되돌릴 수 없습니다.')) {
@@ -291,12 +296,12 @@
     }
   }
   let noticeTimer;
-  function note(message, error = false) {
+  function note(message, error = false, persistent = false) {
     clearTimeout(noticeTimer);
     $('notice').textContent = message;
     $('notice').classList.toggle('error', error);
     if (error) $('notice').scrollIntoView({block:'nearest'});
-    else if (message && loaded) noticeTimer = setTimeout(() => note(''), 2600);
+    else if (message && loaded && !persistent) noticeTimer = setTimeout(() => note(''), 2600);
   }
   function syncButtons() {
     $('refresh').disabled = $('cancel').disabled = busy;
@@ -304,17 +309,21 @@
     if (!filtered.length || (collecting && !ownerView)) $('csv').disabled = true;
     if (collecting) {
       $('save').disabled = busy || submitted || ownerView;
+      $('backup').disabled = $('restore').disabled = busy || !ownerView;
       $('showResults').disabled = busy;
       $('showForm').disabled = busy && !checkingOwner;
     }
     $('rows').querySelectorAll('button').forEach(b => b.disabled = busy || !loaded);
     $('inputs').inert = busy;
     layout.sync?.();
+    optional?.sync(busy);
+    attachments?.sync(busy || !loaded);
   }
   function closeResults() {
     ownerRequest++;
     if (checkingOwner) checkingOwner = busy = false;
     ownerView = false;
+    optional?.clear();
     rows = [];
     filtered = [];
     $('rows').replaceChildren();
@@ -381,8 +390,9 @@
       renderTable();
       note(message || '');
     } catch (e) {
-      if (shared && !collecting) loaded = false;
-      note((committed ? '저장은 완료됐습니다. 목록을 새로고침하세요. ' : '') + e.message, true);
+      if (shared && !collecting && !e.keepEditing) loaded = false;
+      const warning = !committed && action && CONFIG.s3 ? ' S3에 먼저 저장한 원본이 남을 수 있습니다.' : '';
+      note((committed ? '저장은 완료됐습니다. 목록을 새로고침하세요. ' : '') + e.message + warning, true);
     } finally {
       busy = false;
       syncButtons();
@@ -408,8 +418,10 @@
         return;
       }
     }
-    run(() => editId === null ? store.add(values) : store.update(editId, values),
-      editId === null && survey ? '응답을 제출했습니다.' : '저장했습니다.');
+    run(async () => {
+      const record = attachments ? await attachments.prepare(values) : values;
+      return editId === null ? store.add(record) : store.update(editId, record);
+    }, editId === null && survey ? '응답을 제출했습니다.' : '저장했습니다.');
   };
 
   function renderChart() {
@@ -427,6 +439,7 @@
     for (const row of rows) for (const key of categoryKeys(row.values[f.id])) {
       counts.set(key, (counts.get(key) || 0) + 1);
     }
+    optional?.render(rows, counts);
     let i = 0;
     for (const [key, count] of counts) {
       const label = key || '미입력', percent = rows.length ? Math.round(count * 100 / rows.length) : 0;
@@ -477,6 +490,11 @@
         if (value && f.type === 'multiselect') cell.replaceChildren(...categoryKeys(row.values[f.id]).map(key => node('span', key, 'chip')));
         tr.append(cell);
       }
+      if (attachments) {
+        const cell = node('td');
+        attachments.render(cell, row.values);
+        tr.append(cell);
+      }
       if (!collecting) {
         const actions = node('td');
         const edit = node('button', '수정'), remove = node('button', '삭제');
@@ -499,72 +517,32 @@
   $('prev').onclick = () => renderTable(page - 1);
   $('next').onclick = () => renderTable(page + 1);
 
-  function download(text, ext, type) {
-    const link = node('a');
-    link.href = URL.createObjectURL(new Blob([text], {type}));
-    link.download = name + '.' + ext;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    $('tools').open = false;
-  }
-  function csvCell(value) {
-    const text = format(value);
-    const guard = (typeof value === 'string' || Array.isArray(value)) && /^[\s\uFEFF]*[=+\-@＝＋－＠]/.test(text);
-    return '"' + (guard ? "'" : '') + text.replaceAll('"', '""') + '"';
-  }
-  $('csv').onclick = () => {
-    if (busy || !filtered.length || (collecting && !ownerView)) return;
-    const lines = [fields.map(f => f.label), ...filtered.map(row => fields.map(f => row.values[f.id]))];
-    download('\ufeff' + lines.map(line => line.map(csvCell).join(',')).join('\r\n'), 'csv', 'text/csv;charset=utf-8');
+  // @record-tools
+  const dataTools = {
+    $, note,
+    ready: () => !busy && loaded && (!collecting || ownerView),
+    active() {
+      const request = ownerRequest;
+      return () => !collecting || (ownerView && request === ownerRequest);
+    },
+    lock(value) { busy = value; syncButtons(); },
+    filteredRows: () => filtered,
+    refreshRows(records) {
+      rows = shared ? records : records.reverse();
+      renderChart();
+      renderTable();
+    },
+    invalidate() {
+      if (collecting) closeResults();
+      else loaded = false;
+    }
   };
-  if (!shared) {
-    $('backup').onclick = () => download(JSON.stringify({name, fields, records: rows.map(row => row.values).reverse()}), 'json', 'application/json');
-    $('restore').onclick = () => {
-      $('tools').open = false;
-      if (rows.length) return note('데이터가 없는 같은 양식에서만 복원할 수 있습니다.', true);
-      $('file').click();
-    };
-    $('file').onchange = async event => {
-      const file = event.target.files[0];
-      event.target.value = '';
-      if (!file || busy || !loaded) return;
-      let data;
-      try {
-        data = JSON.parse(await file.text());
-        if (data.name !== name || JSON.stringify(data.fields) !== JSON.stringify(fields)
-          || !Array.isArray(data.records) || !data.records.every(validRecord)) throw Error();
-      } catch {
-        return note('이 앱에서 저장한 같은 양식의 JSON 백업인지 확인하세요.', true);
-      }
-      if (!data.records.length || busy || !loaded || !confirm(data.records.length + '건을 이 기기에 복원할까요?')) return;
-      await run(async () => {
-        if ((await store.list()).length) throw Error('빈 목록에서만 복원할 수 있습니다.');
-        let done = 0;
-        try {
-          for (const values of data.records) { await store.add(values); done++; }
-        } catch {
-          loaded = false;
-          throw Error(done + '건 저장 후 복원이 중단되었습니다. 새로고침한 뒤 목록을 확인하세요.');
-        }
-      }, '복원했습니다.', false);
-    };
+  if (CONFIG.attachments) {
+    attachments = installAttachments({$, node, store, note, CONFIG, getEditId: () => editId,
+      getRows: () => rows, getValues: currentValues});
   }
-  function validRecord(record) {
-    return record && typeof record === 'object' && !Array.isArray(record) &&
-      Object.keys(record).every(k => controls.has(k)) && fields.every(f => {
-        const value = record[f.id];
-        const visible = !f.showIf || record[f.showIf.field] === f.showIf.equals;
-        if (!visible) return !Object.hasOwn(record, f.id);
-        if (!Object.hasOwn(record, f.id)) return false;
-        if (f.type === 'checkbox') return typeof value === 'boolean' && (!f.required || value);
-        if (f.type === 'multiselect') return Array.isArray(value) && (!f.required || value.length > 0)
-          && value.length <= f.options.length && new Set(value).size === value.length && value.every(v => f.options.includes(v));
-        if (value === '') return !f.required;
-        if (f.type === 'number') return Number.isFinite(value);
-        if (f.type === 'select') return f.options.includes(value);
-        return typeof value === 'string';
-      });
-  }
+  if (CONFIG.modules) optional = installOptional({...dataTools, node, fields, store, CONFIG, format});
+  connectRecordTools({...dataTools, attachments});
   begin();
   if (collecting) {
     loaded = true;

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -52,7 +53,7 @@ class WorkAppTest(unittest.TestCase):
 
     def team(self, *args):
         survey = json.loads(self.job.read_text(encoding="utf-8"))["kind"] == "survey"
-        return self.share("--target", "quick-db", "--team", "팀 가", "--records", "exclude",
+        return self.share("--target", "quick-db", "--team", "팀 가", "--owner-included", "--records", "exclude",
                           "--ack-db-scope" if survey else "--shared-edit", *args)
 
     def test_no_implicit_survey_or_public_privacy_waiver(self):
@@ -83,7 +84,7 @@ class WorkAppTest(unittest.TestCase):
 
     def test_direct_quick_defaults_and_owner_setup(self):
         self.job.write_text(json.dumps(dict(name="feedback", title="의견", kind="survey")), encoding="utf-8")
-        args = ("build", self.job, "--team", "팀 가", "--out", self.app)
+        args = ("build", self.job, "--team", "팀 가", "--owner-included", "--out", self.app)
         pending = self.cli(*args)
         self.assertEqual(len(pending["questions"]), 1)
         self.assertFalse(self.app.exists())
@@ -135,7 +136,7 @@ class WorkAppTest(unittest.TestCase):
                 self.assertFalse(self.app.exists())
         self.assertEqual(self.cli(*base, "--access", "restricted")["status"], "needs_input")
         self.build()
-        self.assertEqual(self.share("--team", "팀 가", "--ack-db-scope")["target"], "quick-db")
+        self.assertEqual(self.share("--team", "팀 가", "--owner-included", "--ack-db-scope")["target"], "quick-db")
 
     def test_legacy_or_custom_survey_needs_explicit_builtin_view(self):
         self.build()
@@ -144,7 +145,7 @@ class WorkAppTest(unittest.TestCase):
         legacy = self.base / "legacy"
         self.cli("build", self.job, "--view", view, "--out", legacy)
         original = (legacy / "index.html").read_bytes()
-        opts = ("share", legacy, "--ack-db-scope", "--user", "U006", "--reviewed-ui")
+        opts = ("share", legacy, "--ack-db-scope", "--user", "U006", "--owner-included", "--reviewed-ui")
         result = self.cli(*opts)
         self.assertEqual(result["status"], "review_required")
         self.assertIn("--use-builtin-ui", result["reasons"][0])
@@ -273,6 +274,95 @@ for (const url of ['file:///index.html','http://localhost/app/', 'https://quick.
         with self.assertRaisesRegex(ValueError, "인증 정보"):
             self.team("--team", "Bearer mockCredentialForTests")
         self.assertFalse(self.output.exists())
+
+    def test_restricted_access_needs_real_identifiers_and_owner_confirmation(self):
+        self.build(kind="collection")
+        for flag, value in (("--team", "테스트용"), ("--team", "개인 테스트"), ("--department", "개인_테스트용"),
+                            ("--department", "테스트 용도"), ("--team", "팀명"), ("--team", "로그인 사용자 전체"),
+                            ("--team", "TEST"), ("--team", "공정팀,품질팀"), ("--user", "자신"), ("--user", "EMP_NO")):
+            with self.subTest(flag=flag, value=value):
+                info = self.share("--access", "restricted", "--shared-edit", "--owner-included",
+                                  "--team", "품질팀", flag, value)
+                self.assertEqual(info["status"], "needs_input")
+                self.assertIn("실제 사번", info["questions"][0])
+                self.assertFalse(self.output.exists())
+        args = ("--access", "restricted", "--shared-edit", "--team", "AI/Data Platform",
+                "--department", "가상 부서", "--user", "0004321", "--user", "U006", "--user", "U006")
+        pending = self.share(*args)
+        self.assertEqual(pending["status"], "needs_input")
+        self.assertIn("소유자", pending["questions"][0])
+        self.assertFalse(self.output.exists())
+        info = self.share(*args, "--owner-included")
+        self.assertEqual(info["status"], "handoff_ready")
+        with ZipFile(info["path"]) as z:
+            self.assertEqual(json.loads(z.read("quick-access.json")), {
+                "login_required": True, "allowed_teams": ["AI/Data Platform"],
+                "allowed_departments": ["가상 부서"], "allowed_users": ["0004321", "U006"]})
+
+    def test_equipment_board_login_keeps_access_file_and_separates_credentials(self):
+        self.job.write_text(json.dumps({"kind": "tasks", "name": "equipment", "title": "설비 이상 현황판"}),
+                            encoding="utf-8")
+        args = ("build", self.job, "--out", self.app, "--shared-edit")
+        for opts in ((), ("--access", "login")):
+            info = self.cli(*args, *opts, "--team", "테스트용")
+            self.assertEqual(info["status"], "needs_input")
+            self.assertFalse(self.app.exists())
+        info = self.cli(*args, "--access", "login")
+        self.assertFalse(info["deployed"])
+        self.assertEqual(info["status"], "handoff_ready")
+        with ZipFile(info["path"]) as z:
+            self.assertEqual(sorted(z.namelist()), ["index.html", "quick-access.json"])
+            self.assertIsNone(z.testzip())
+            policy = json.loads(z.read("quick-access.json"))
+            self.assertEqual(policy, {"login_required": True})
+            self.assertIs(policy["login_required"], True)
+        self.assertEqual([p.name for p in self.app.iterdir() if p.suffix in (".json", ".txt")], [])
+        for path in (info["guide"], info["handoff"]):
+            text = Path(path).read_text(encoding="utf-8")
+            for word in ("로그인 사용자 전체", "삭제", "403", "조직명", "HTML만", "인증 JSON", "복원", "자동 보관"):
+                self.assertIn(word, text)
+            self.assertNotIn(quick_guide.OWNER_FILE, text)
+
+    def test_zip_verification_fails_closed_on_mismatch(self):
+        policy = {"login_required": True, "allowed_teams": ["품질팀"]}
+        original = json.dumps(policy, ensure_ascii=False, indent=2).encode()
+        def packed(raw=original, name="index.html", extra=None):
+            buf = BytesIO()
+            with ZipFile(buf, "w") as target:
+                target.writestr(name, b"dummy index")
+                if raw is not None:
+                    target.writestr("quick-access.json", raw)
+                if extra:
+                    target.writestr(extra, b"only for tests")
+            return buf.getvalue()
+        good = packed()
+        quick_guide.verify_archive(good, policy)
+        with self.assertRaises(ValueError):
+            quick_guide.verify_archive(packed(None), None)
+        with self.assertWarns(UserWarning):
+            duplicate = packed(extra="index.html")
+        for raw in (duplicate, packed(None), packed(b"{"), packed(b'{"login_required":true}'),
+                    packed(original.replace(b'true', b'1')), packed(original.replace(b'true', b'false')),
+                    packed(original.replace(b'true', b'false, "login_required":true')),
+                    packed(name="parent/index.html"), packed(extra="work-app-owner.txt"),
+                    packed(extra="backup.json"), good.replace(b"dummy index", b"other index"), b"bad zip"):
+            with self.assertRaises(ValueError):
+                quick_guide.verify_archive(raw, policy)
+
+    def test_raw_pasted_credentials_blocked_before_json_escaping(self):
+        for key in ("accessKey", "secretKey", "access_key_id", "secretAccessKey", "api_key"):
+            sample = json.dumps({key: "EXAMPLE_ONLY"})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "인증 정보") as rejected:
+                self.build(description=sample)
+            self.assertNotIn("EXAMPLE_ONLY", str(rejected.exception))
+            self.assertFalse(self.app.exists())
+        self.job.write_text(json.dumps({"kind":"survey","name":"feedback","title":"점검",
+                                      "fields":[{"label":"보기","type":"select","id":"f1",
+                                                 "options":[json.dumps({"accessKey":"EXAMPLE_ONLY"})]}]}),
+                            encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "인증 정보"):
+            self.cli("build", self.job, "--out", self.app, "--access", "login", "--ack-db-scope")
+        self.assertFalse(self.app.exists())
 
     def test_private_records_or_missing_backend(self):
         self.build(privateRows=True)

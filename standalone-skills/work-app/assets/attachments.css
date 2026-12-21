@@ -1,0 +1,19 @@
+.attachment-box {display:grid;grid-column:1/-1;gap:.55rem;min-width:0;margin:0;padding:1rem;border:1px solid var(--line);border-radius:.875rem;background:var(--soft)}
+.attachment-box legend {padding:0 .35rem;font-size:.94rem;font-weight:700}
+.attachment-pick {display:flex;flex-wrap:wrap;gap:.625rem;min-width:0}
+#attachmentTarget {flex:1 1 8.5rem}
+#attachmentFiles {flex:4 1 14rem;padding:.45rem;min-height:44px}
+#attachmentFiles::file-selector-button {font:inherit;border:0;border-radius:.4rem;background:var(--soft);color:var(--accent);font-weight:650;padding:.25rem .6rem;margin-right:.5rem;cursor:pointer}
+.attachment-box p {font-size:.875rem;line-height:1.55}
+#attachmentUsage {font-weight:600;color:var(--accent)}
+#attachmentUsage.over,#attachmentError,.file-remove {color:#952e18}
+#attachmentError:empty,#attachmentList:empty {display:none}
+#attachmentList {list-style:none;margin:0;padding:0;min-width:0}
+#attachmentList li {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:.4rem .6rem;border-radius:.625rem;background:white;font-size:.875rem}
+#attachmentList li+li {margin-top:.4rem}
+#attachmentList li>:first-child {flex:1 1 8rem;min-width:0}
+#attachmentList small {font-size:.8125rem}
+.attachment-links {display:grid;gap:.15rem}
+td .attachment-links {min-width:9rem}
+button.file-download {border:0;background:none;text-align:left;font-size:.875rem;color:var(--accent);padding:.4rem 0;overflow-wrap:anywhere;white-space:normal;text-decoration:underline;text-underline-offset:.2em}
+button.file-remove {font-size:.875rem;padding:.35rem .6rem}

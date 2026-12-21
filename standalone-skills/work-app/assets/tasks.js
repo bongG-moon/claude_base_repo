@@ -157,6 +157,7 @@ function installLayout() {
     const card = node('button', undefined, 'task-card');
     const label = value(row, subject) || '과제명 미입력';
     card.append(node('strong', label));
+    if (row.values.attachments?.length) card.append(node('small', '첨부 ' + row.values.attachments.length + '개'));
     if (value(row, memo)) card.append(node('span', value(row, memo)));
     const meta = node('small');
     if (owner) {

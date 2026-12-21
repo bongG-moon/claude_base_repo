@@ -2,11 +2,14 @@ const store = (() => {
   // QUICK scopes this collection to the deployed app. Never read local storage here.
   const survey = CONFIG.kind === 'survey';
   let knownIds = null;
+  let initialName;
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const multi = new Map((CONFIG.fields || []).filter(f => f.type === 'multiselect').map(f => [f.id, f]));
   function validValues(values) {
     if (!object(values)) return false;
+    if (CONFIG.attachments && !store.validateAttachments(values)) return false;
     for (const [key, value] of Object.entries(values)) {
+      if (CONFIG.attachments && key === 'attachments') continue;
       if (!multi.has(key) && value !== null && !['string', 'boolean'].includes(typeof value)
           && !Number.isFinite(value)) return false;
     }
@@ -37,6 +40,8 @@ const store = (() => {
         !/^[A-Za-z0-9_-]+$/.test(name || '') || name.toLowerCase() === 'reserved') {
       throw new Error('QUICK 저장소에 연결되지 않았습니다. 배포한 앱의 QUICK 주소로 열어 주세요.');
     }
+    initialName ??= name;
+    if (initialName !== name) throw new Error('QUICK 앱 주소가 변경되었습니다. 새로고침하세요.');
     return name;
   }
   // This gates this app's results UI. QUICK does not document a per-operation DB ACL.
@@ -83,6 +88,8 @@ const store = (() => {
       if (!current()) return [];
     }
     const rows = await call('find');
+    appName();
+    if (!current()) return [];
     const invalid = 'QUICK 조회 결과의 항목 번호와 데이터 형식을 확인하세요. 저장을 중단했습니다.';
     if (!Array.isArray(rows)) throw new Error(invalid);
     const ids = new Set();
@@ -114,9 +121,9 @@ const store = (() => {
     if (method === 'delete') knownIds?.delete(id);
   }
   const add = values => write('create', null, values);
-  if (survey) return {list, add};
+  if (survey) return {list, add, appName, checkOwner};
   return {
-    list, add,
+    list, add, appName,
     update: (id, values) => write('update', id, values),
     remove: id => write('delete', id)
   };
