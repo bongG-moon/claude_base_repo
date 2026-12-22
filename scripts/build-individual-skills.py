@@ -53,6 +53,8 @@ def build(directory):
     check(match and guide.count(b'bundled=false;') == 1, "Unexpected guide format")
     cards, refs, extra = json.loads(match[1])
     index = {card["id"]: card for card in cards}
+    # Older guides predate the expandable ZIP details. A new guide must cover every card.
+    verify_details = b'data-package-info' in guide or any("package" in card for card in cards)
     source = ROOT / "skills_zip"
     catalog = json.loads((source / "catalog.json").read_bytes())
     rows = [r for r in catalog["packages"] if r["type"] == "Skill" and not r.get("external")]
@@ -70,7 +72,12 @@ def build(directory):
         with ZipFile(BytesIO(raw)) as z:
             meta = json.loads(z.read("ai-square.json"))
             check(z.testzip() is None and meta["workflow"]["steps"] == card["steps"]
-                  and meta["requirements"] == card["req"] and "SKILL.md" in z.namelist(), name)
+                  and meta["requirements"] == card["req"] and meta["name"] == card["official"]
+                  and meta["packageId"] == card["id"] and "SKILL.md" in z.namelist(), name)
+            if verify_details:
+                check(card.get("package") == {
+                    "desc": meta["desc"], "usageExample": meta["usageExample"], "sha256": r["sha256"],
+                }, f"Guide details differ from {name}. Check description, example and SHA-256.")
         files[name] = raw
     files["등록_설치_안내.html"] = installation(rows)
     files["SHA256SUMS.txt"] = "".join(f'{r["sha256"]}  {r["file"]}\n' for r in rows).encode()
