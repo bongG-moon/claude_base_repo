@@ -94,6 +94,7 @@ class History:
         self.resolvers = {}
         self.seen_skills = set()
         self.described = set()
+        self.review_names = False
 
     def resolver(self, directories):
         project = self.project_skills.get(next(iter(directories))) if len(directories) == 1 else None
@@ -144,8 +145,9 @@ class History:
             signals = self.signals.get(key, {})
             resolver = self.resolver(dirs)
 
-            def group(title):
-                entry = works.setdefault(title, {'title': title, 'sessions': set(), 'tools': Counter(), 'notes': set(), 'example': (),
+            def group(title, context_key):
+                group_key = (title, context_key) if context_key else title
+                entry = works.setdefault(group_key, {'title': title, 'sessions': set(), 'tools': Counter(), 'notes': set(), 'example': (),
                                                  'sequences': Counter(), 'actions': {}, 'focus': set(), 'request_count': 0})
                 entry['sessions'].add(sid)
                 return entry
@@ -161,6 +163,8 @@ class History:
                     # Unlinked calls never borrow the nearest user request.
                     linked[None].append(event)
             previous = None
+            pending_topic = None
+            segment = 0
             ordered = sorted(session['work_requests'], key=lambda r: r['ordinal'])
             batches = [(r, linked[r['id']]) for r in ordered]
             batches.extend((None, [call]) for call in linked[None])
@@ -228,6 +232,11 @@ class History:
                     c.get('operation') == 'Python 코드 실행' and c.get('target', '').lower() == 'work_catalog.py'
                     for c in calls)
                 auxiliary = skill == 'work-context-catalog' or assignment in ('catalog', 'support')
+                goal = signals.get((rid, 'goal'), '')
+                switched = bool(request and request['explicit_switch'])
+                if self.review_names and (switched or sheet_title or catalog_call or skill == 'work-context-catalog'):
+                    pending_topic = None
+                    segment += 1
                 primary = set() if auxiliary else focus_labels(
                     sources, requested, sheet_title=sheet_title, assignment=assignment, catalog_call=catalog_call)
                 # Retain observations for audit, but never spend a work slot on a helper,
@@ -238,6 +247,14 @@ class History:
                 continuation = (previous and request and request.get('result_reference') == 'prior_result'
                                 and not request['explicit_switch'] and not auxiliary and not catalog_call)
                 if not primary and not (continuation and sources):
+                    # A user can state a topic before giving any actionable instruction.
+                    # Carry evidence to the next request only. It is not an extra job.
+                    if self.review_names and request and not auxiliary and not catalog_call and goal:
+                        if re.match(r'^(?:(?:이번|지금|오늘|우리|이|해당|이번에 할) )?(?:업무|작업|주제|목표|목적|대상|과제) ', goal):
+                            pending_topic = (goal, source(line), switched)
+                            segment += 1
+                        elif pending_topic and len(goal.split()) > 5:
+                            pending_topic = None
                     for label, (basis, status, ref) in sources.items():
                         if basis == 'skill' and not auxiliary and len(hints_only) < _DETAIL_LIMIT:
                             add_action(hints_only, label, basis, status, ref, sid, pid)
@@ -254,9 +271,24 @@ class History:
                         main = next(iter(primary))
                         if title.startswith(main + ' 및 ') and title.endswith((' 저장', ' 내보내기')):
                             title = main
-                    entry = group(title)
+                    context_key = None
+                    if self.review_names and not sheet_title:
+                        # Pool identical recurring business requests. Keep generic
+                        # retries in their own session until their purpose is reviewed.
+                        context_key = goal if not segment and goal and len(goal.split()) >= 4 and not re.search(
+                            r'다시|재시도|방금|승인|대기|이전|같은|테스트|중단|그대로', goal) else (sid, segment)
+                    entry = group(title, context_key)
                 if request:
                     by_request[rid] = entry
+                    if self.review_names:
+                        hints = entry.setdefault('hints', {})
+                        if len(hints) < 3:
+                            if pending_topic:
+                                prior, ref, changed = pending_topic
+                                hints.setdefault(('새 업무 ' if changed else '') + '앞선 주제 ' + prior, ref)
+                            if len(hints) < 3:
+                                hints.setdefault(('새 업무 ' if switched else '') + goal, source(line))
+                        pending_topic = None
                     if sheet_title:
                         entry['procedure'] = True
                     entry['request_count'] += 1
@@ -318,8 +350,9 @@ class History:
         active_projects = [p for p in projects.values() if p['works']]
         for project in sorted(active_projects, key=lambda p: (-p['sessions'], p['id'])):
             rows = []
-            ranked = sorted(project['works'].items(), key=lambda p: (not p[1]['tools'], -len(p[1]['sessions']), p[0]))
-            for title, row in ranked:
+            ranked = sorted(project['works'].values(), key=lambda w: (not w['tools'], -len(w['sessions']), w['title']))
+            for row in ranked:
+                title = row['title']
                 if num >= 400 or len(rows) >= 30:
                     omitted += 1
                     continue
@@ -344,6 +377,9 @@ class History:
                 if row.get('preference_basis'):
                     rows[-1]['preference_basis'] = {selected[n]: basis for n, basis in row['preference_basis'].items()
                                                     if n in selected}
+                if self.review_names and not row.get('procedure') and project['id'] != 'P00':
+                    rows[-1]['_hints'] = row.get('hints', {})
+                    rows[-1]['_sessions'] = sorted(row['sessions'])
                 draft = representative_sop(rows[-1], row) if row['focus'] or row.get('routes') else None
                 if draft:
                     rows[-1]['sop'] = draft

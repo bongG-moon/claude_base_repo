@@ -719,11 +719,36 @@ def _activities(data):
         yield row, links
 
 
+def _naming_note(data):
+    naming = data.get('naming') or {}
+    if not naming.get('reviewed'):
+        return ''
+    note = f"현재 AI가 작업 기록 {naming['reviewed']}건을 검토했습니다."
+    if naming.get('groups'):
+        merged = any(w.get('name_source') == 'model' and w.get('group_size', 1) > 1
+                     for p in data.get('projects', []) for w in p['works'])
+        note += ' 같은 목적의 요청과 재시도를 묶어' if merged else ''
+        note += f" 업무 {naming['groups']}개에 이름을 붙였습니다."
+    if naming.get('uncertain'):
+        note += f" 목적이 불분명한 기록 {naming['uncertain']}건은 미분류로 남겼습니다."
+    return note + ' 업무명은 실행 성공이나 결과의 정확성을 보장하지 않습니다.'
+
+
 def _work_counts(work):
     counts = ['세션 ' + _text(work['sessions']) + '개']
     if work.get('request_count'):
         counts.insert(0, '요청 ' + _text(work['request_count']) + '건')
+    if work.get('name_source') == 'model':
+        size = work.get('group_size', 1)
+        counts.insert(0, f'AI 분류 (기록 {size}건 묶음)' if size > 1 else 'AI 분류')
     return ' / '.join(counts)
+
+
+def _show_sequence(work, steps):
+    # A coarse sequence cannot represent separate retries or distinguish
+    # adjacent lookups. The individual cases and action evidence remain intact.
+    return (not work.get('name_source') and len(steps) >= 2
+            and all(a != b for a, b in zip(steps, steps[1:])))
 
 
 ACTION_NOTE = ('같은 요청에서 반복된 동작은 한 번만 셉니다. '
@@ -987,6 +1012,8 @@ def _account_markdown(data, sessions, *, logic_only=False):
             lines.append('| ' + ' | '.join(cells) + ' |')
         lines.append('')
     lines += ['## 프로젝트별 업무 지도', '', '기억과 지식은 검토용 후보입니다. 개인 저장소에 자동으로 저장하지 않습니다.', '']
+    if note := _naming_note(data):
+        lines += [md(note), '']
     sections, other_count, repeated = _project_sections(data, [project_summary(p) for p in data.get('projects', [])])
     for title, links in repeated:
         lines.append('- 여러 프로젝트에서 같은 이름으로 요청한 업무 ' + md(title) + ' / ' +
@@ -1000,7 +1027,7 @@ def _account_markdown(data, sessions, *, logic_only=False):
                 other_started = True
             lines += ['#### ' + md(view['label']) + f' / {len(works)}건', '']
         else:
-            lines += ['### ' + md(view['label']) + ' ' + md(view['description']), '',
+            lines += ['### ' + ' '.join(filter(None, (md(view['label']), md(view['description'])))), '',
                       f"프로세스 {len(works)}개 / 프로젝트 전체 세션 {md(project['sessions'])}개", '']
         for work in works:
             target = anchor('map-work', _text(project['id']) + '/' + _text(work['id']))
@@ -1048,7 +1075,7 @@ def _account_markdown(data, sessions, *, logic_only=False):
                       '  근거 ' + _map_refs(work, sources, markdown=True)]
             if work.get('tools'):
                 lines += ['', '  관찰 도구 ' + ', '.join(md(t) for t in work['tools'])]
-            if work.get('sequence') and not case:
+            if not case and _show_sequence(work, work.get('sequence', [])):
                 lines += ['', '  대표 요청 순서 ' + ' → '.join(md(step) for step in work['sequence'])]
             lines += ['', '  </details>', '']
             if not sop and not brief:
@@ -1590,6 +1617,8 @@ def _overview(data, views, actions, sessions, memory, knowledge, scope_label):
 def _process_line(work, case):
     """Preview one procedure at a time, without treating branches as sequential steps."""
     charts = work.get('flows', [])
+    if work.get('name_source') == 'model' and work.get('group_size', 1) > 1:
+        return '', '<small>기록 ' + esc(work['group_size']) + '건 묶음</small>'
     if case or charts:
         chart = case[1]['flow'] if case else charts[0]
         steps = [step.get('label', '') for step in chart['steps']]
@@ -1610,7 +1639,9 @@ def _process_line(work, case):
               for s in steps]
     preview = ''
     if 2 <= len(tokens) <= 6 and all(tokens):
-        preview = '<span class="step-preview">' + ' → '.join(m[1] for m in tokens) + '</span>'
+        labels = [m[1] for m in tokens]
+        if _show_sequence(work, labels):
+            preview = '<span class="step-preview">' + ' → '.join(labels) + '</span>'
     return preview, '<small>' + caption + '</small>'
 
 
@@ -1711,6 +1742,7 @@ def _projects_html(data, views, sources, candidates):
     from work_decision_view import session_links
     sections, other_count, repeated = _project_sections(data, views)
     parts = ['<h3 id="map-work">프로젝트별 업무 지도</h3>',
+             ('<p class="map-example">' + esc(note) + '</p>') if (note := _naming_note(data)) else '',
              ('<p class="section-lead">제목을 눌러 절차와 순서도를 확인하세요. S는 작업, D는 판단, 점선은 돌아갈 단계입니다.</p>'
               if any(view['processes'] for view in views) else
               '<p class="section-lead">여러 단계나 판단이 이어지는 업무를 찾지 못했습니다. 아래에서 개별 요청과 근거를 확인하세요.</p>'),
@@ -1735,7 +1767,8 @@ def _projects_html(data, views, sources, candidates):
                       _work_index(dict(project, works=works))]
         else:
             parts += ['<details class="map-project"', ' open' if i == 0 else '', '><summary>',
-                      '<strong>', esc(view['label']), '</strong> <span class="project-preview">', esc(view['description']), '</span>',
+                      '<strong>', esc(view['label']), '</strong> ',
+                      ('<span class="project-preview">' + esc(view['description']) + '</span> ') if view['description'] else '',
                       '<span>프로세스 ', str(len(works)), '개 / 프로젝트 전체 세션 ', esc(project['sessions']), '개</span></summary>']
         cases = {w['id']: _matched_case(w, data) for w in works}
         previews = [] if simple else [_process_line(w, cases[w['id']]) for w in works]
@@ -1767,7 +1800,7 @@ def _projects_html(data, views, sources, candidates):
                       _map_refs(work, sources), '</small>']
             if work.get('tools'):
                 parts += ['<div class="map-tags">', ''.join('<span>' + esc(t) + '</span>' for t in work['tools']), '</div>']
-            if work.get('sequence') and not case:
+            if not case and _show_sequence(work, work.get('sequence', [])):
                 parts += ['<small>대표 요청 순서 ', ' → '.join(esc(step) for step in work['sequence']), '</small>']
             charts = work.get('flows', [])
             if _brief_work(work, case):

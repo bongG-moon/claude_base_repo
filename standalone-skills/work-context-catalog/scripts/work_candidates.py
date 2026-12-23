@@ -98,7 +98,7 @@ def extract_candidates(text: str) -> list[tuple[str, str]]:
             continue
         if (_KNOWLEDGE.search(chunk) or _BUSINESS_RULE.search(chunk)) and not _REQUEST.search(chunk):
             kind = 'personal-knowledge'
-        elif _PREFERENCE.search(chunk):
+        elif _PREFERENCE.search(chunk) and not re.search(r'(?:사용|권한|마우스|클릭|입력)\s*항상\s*허용|항상\s*허용하는\s*방식', chunk):
             kind = 'personal-memory'
         else:
             continue

@@ -148,7 +148,7 @@ def _reference_rejected(text, reference):
 
 
 def _explicit_switch(text):
-    for marker in re.finditer(r'별개로|다른 업무|다른 작업|새 업무|새 작업', text[:160]):
+    for marker in re.finditer(r'별개로|별개(?:의)? 업무|다른 업무|다른 작업|새 업무|새 작업', text[:160]):
         tail = text[marker.end():marker.end()+60]
         # "다른 업무로 전환하지 마" retains the current work. A negated
         # transition is not evidence for a new episode.

@@ -54,6 +54,7 @@ footer{font-size:14px;color:var(--sub);padding:22px 0 40px;border-top:1px solid 
     <div class="prompt"><code id="request"><span>/work-context-catalog </span>내 업무를 분석해 줘.</code><button class="copy" type="button" aria-describedby="feedback">복사</button></div>
     <p id="feedback" role="status"></p>
     <p><strong>기본은 모든 프로젝트입니다.</strong> 현재 Claude Code 프로필에 남아 있는 대화를 대상으로 합니다. 이 폴더만 보려면 “현재 프로젝트 업무만 분석해 줘”라고 덧붙이세요.</p>
+    <p><strong>같은 목표의 작업은 한 업무로 읽습니다.</strong> 예를 들어 연체자 조회를 녹화하고 오류를 수정해 다시 시험했다면, 현재 대화의 AI가 기록을 묶어 ‘도서 대출 연체자 조회 자동화 녹화 및 테스트’처럼 이름을 붙입니다. 각 시도의 근거는 펼쳐 볼 수 있습니다. 목적이 모호하면 미분류로 남깁니다.</p>
     <details><summary>아직 설치하지 않았다면</summary>
     <ol><li>사용할 프로젝트에서 Claude Code를 열고, 승인된 <code>work-context-catalog.zip</code>을 첨부하거나 경로를 알려 주세요.</li>
     <li>“이 ZIP을 현재 프로젝트에만 설치해 줘”라고 요청하세요. 이미 설치했다면 생략하세요.</li>

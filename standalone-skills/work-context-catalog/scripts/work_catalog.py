@@ -145,6 +145,7 @@ class Collector:
         self.import_bytes = 0
         self._evidence = EvidenceStore(clean, no_links) if collect_knowledge and include_sessions else None
         self.history = None
+        self.review_names = False
         self.project_log_root = None
         self.history_prefixes = {}
         self.case_refs = {}
@@ -619,7 +620,7 @@ class Collector:
                         user_ordinal += 1
                         human_turn = self.history is not None and original_text.strip() == user_text and self.history.human(row)
                         notes = extract_candidates(user_text) if human_turn else []
-                        blocks = re.split(r'(?=별개로|다른 업무로|다른 작업으로)', user_text)
+                        blocks = re.split(r'(?=별개로|별개(?:의)? 업무(?:야|로)|다른 업무로|다른 작업으로)', user_text)
                         for block_index, block in enumerate(b for b in blocks if b.strip()):
                             if pure_greeting(block):
                                 continue
@@ -652,6 +653,13 @@ class Collector:
                             current_requests.append(summary['id'])
                             if self.history is not None:
                                 labels_for_work = requested_actions(skill, intent, summary, verbs, context=context)
+                                if self.review_names and human_turn and intent and skill != 'work-context-catalog':
+                                    from work_naming import purpose_hint
+                                    hint, activity = purpose_hint(intent, clean)
+                                    if hint:
+                                        signals[summary['id'], 'goal'] = hint
+                                        if activity and not labels_for_work and not context and not policy:
+                                            labels_for_work = [activity]
                                 if context:
                                     signals[summary['id'], 'business', 'assignment'] = context['assignment']
                                 if policy:
@@ -1032,13 +1040,17 @@ def new_destination(value):
     path = Path(value).absolute()
     if path.exists() or path.is_symlink():
         raise ValueError('기존 결과는 덮어쓰지 않습니다. 새 경로를 지정하세요.')
-    for ancestor in path.parents:
+    check_parent(path.parent)
+    return path
+
+
+def check_parent(path):
+    for ancestor in (path, *path.parents):
         if ancestor.exists() or ancestor.is_symlink():
             no_links(ancestor)
             if not ancestor.is_dir():
                 raise ValueError('결과 경로의 상위 위치가 폴더가 아닙니다.')
             break
-    return path
 
 
 def write_products(output, catalog_bytes, report):
@@ -1062,6 +1074,19 @@ def write_products(output, catalog_bytes, report):
                   'candidates': details['candidates'], 'session_ids': details['session_ids'],
                   'partial': details['partial'], 'omitted': details['omitted']}
         (output / '개인화후보.json').write_text(json.dumps(review, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def review_folder():
+    folder = installation_base() / 'work-context-catalog' / 'outputs'
+    check_parent(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    no_links(folder)
+    try:
+        with (folder / '.gitignore').open('x', encoding='utf8') as f:
+            f.write('*\n')
+    except FileExistsError:
+        pass
+    return folder
 
 
 def read_bounded(path, cap):
@@ -1179,6 +1204,13 @@ def main(argv=None):
         return refine(argv[1:])
     if argv and argv[0] == 'focus':
         return focus(argv[1:])
+    if argv and argv[0] == 'name-work':
+        from work_naming import resume
+        try:
+            return resume(argv[1:], review_folder(), read_bounded, new_destination, write_products)
+        except (ValueError, OSError) as exc:
+            print(json.dumps(dict(status='needs_input', reason=str(exc)[:160]), ensure_ascii=False))
+            return 2
     parser = argparse.ArgumentParser(description='업무 자산과 현재 사용자 세션 저장소를 로컬 집계합니다. 대화 원문은 기본 내보내지 않습니다.')
     parser.add_argument('--root', action='append', default=[])
     parser.add_argument('--provider', choices=('claude', 'all'), default='claude',
@@ -1216,6 +1248,7 @@ def main(argv=None):
         parser.add_argument('--max-session-' + option, type=int, default=LIMITS[key], dest=key)
     parser.add_argument('--max-catalog-bytes', type=int, default=LIMITS['catalog_bytes'], dest='catalog_bytes')
     parser.add_argument('--include-intents', action='store_true')
+    parser.add_argument('--review-names', action='store_true', help='같은 프로젝트의 업무 목적과 묶음을 현재 대화 모델이 검토')
     parser.add_argument('--include-json', action='store_true',
                         help='업무 지도에 후처리용 목록, 업무 동작과 개인화 후보 JSON 파일도 저장')
     parser.add_argument('--summary-only', action='store_true', help='기존 분류와 상세 흐름만 생성')
@@ -1327,6 +1360,7 @@ def main(argv=None):
                           session_scope=args.session_scope, since=args.modified_since.timestamp() if args.modified_since else None,
                           history=make_map)
     if make_map:
+        collector.review_names = collector.history.review_names = args.review_names
         if integrated_map:
             from work_request_history import _key
             profile = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
@@ -1360,6 +1394,8 @@ def main(argv=None):
         result['coverage']['auto_provider'] = args.provider
     # The evidence/refine path needs its original, byte-stable baseline catalog.
     documents_only = make_map and not (args.include_json or args.evidence_out)
+    if args.review_names and (not documents_only or args.include_intents or (args.logic and not integrated_map)):
+        parser.error('--review-names는 대화 내보내기 없이 HTML과 Markdown 업무 지도를 만들 때 사용하세요.')
     if documents_only:
         result['documents_only'] = True
         catalog_bytes = None
@@ -1495,14 +1531,12 @@ def main(argv=None):
                 stream.write(payload)
         result['knowledge_analysis'] = analysis
     try:
-        if not args.output:
-            output.parent.mkdir(parents=True, exist_ok=True)
-            no_links(output.parent)
-            try:
-                with (output.parent / '.gitignore').open('x', encoding='utf8') as f:
-                    f.write('*\n')
-            except FileExistsError:
-                pass
+        if not args.output or args.review_names:
+            folder = review_folder()
+        if args.review_names:
+            from work_naming import prepare
+            if prepare(result, output, history_summary, args.session_scope, collector.warnings, folder):
+                return 0
         sections = write_products(output, catalog_bytes, result)
         if documents_only or args.logic:
             sizes = [(output / name).stat().st_size for name in ('업무현황.html', '업무자산.md')]
@@ -1513,6 +1547,8 @@ def main(argv=None):
                 history_summary['sections'] = sections
                 if collector.warnings:
                     history_summary['warnings'] = dict(collector.warnings.most_common(3))
+    except ValueError as exc:
+        parser.error(str(exc)[:160])
     except OSError as exc:
         parser.error(f'결과 저장 실패 ({exc.strerror}). 쓰기 가능한 새 폴더를 --output으로 지정하세요.')
     if documents_only:

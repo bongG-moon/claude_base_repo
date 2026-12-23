@@ -309,15 +309,15 @@
       "slug": "work-context-catalog",
       "file": "work-context-catalog.zip",
       "name": "내 업무 지도 만들기",
-      "description": "Claude Code 사용 기록에서 어떤 업무를 맡겼는지 분석하고 업무별 절차, 판단 순서도와 개인 선호, 업무 지식을 정리합니다. 기본은 현재 프로필의 모든 프로젝트이며 이전 요청과 Python 조건식, 스프레드시트 수식 대조는 현재 업무 폴더로 한정합니다.",
+      "description": "Claude Code 사용 기록에서 어떤 업무를 맡겼는지 분석합니다. 같은 목적의 요청과 재시도를 묶어 업무명을 붙이고 업무별 절차, 판단 순서도, 개인 선호와 업무 지식을 정리합니다. 기본은 현재 프로필의 모든 프로젝트이며 Python과 엑셀 수식 대조는 현재 업무 폴더로 한정합니다.",
       "packageId": "work-context-catalog",
       "runtimeRequired": false,
       "type": "Skill",
       "legacyAlias": false,
       "installName": "work-context-catalog",
-      "sha256": "17a937610836bc21e8cbf5a17fcf66888bc71a5ca76c6c83a76b95f36c56aa18",
-      "size": 5642830,
-      "files": 52
+      "sha256": "548a34bf7b03202b05a40d77d13032c511372f331bd57e587fb0f3c0112c6768",
+      "size": 5652980,
+      "files": 53
     },
     {
       "slug": "workflow-review",
@@ -409,7 +409,7 @@
     }
   ],
   "managedFiles": {
-    "SHA256SUMS.txt": "4f84bd13e2023ed12acafdef92b6ecca0afd5898a73c521fb67da36a83356723",
+    "SHA256SUMS.txt": "a5539b96bcc4a23e40ee415bf6d0fee6086560056c43e5a8643b332bb62799c5",
     "asset-factory.zip": "222138b9eb0f67a884cf3d3ab4fec6d7f5eed3f66ceb7025c84f28b6401969dc",
     "datalake-query.zip": "094cc77a96687b586be26c6fed1c46936d1cceb1abf7cfc4f44621b6cb9e8ee2",
     "ehub-query.zip": "02ec8d577977049ddd715739c2eae415efc6b19474a18ef10f4c05681820a5bb",
@@ -431,8 +431,8 @@
     "web-interface.zip": "d2e1d281b950525e4fb28d4864301f29f99352c8b7baf6e4865660dbd4e0f4fa",
     "website-rebuild.zip": "d55fc3361d19b4771a38d0867a948dd893b1aace3685e91af089f35f23259c63",
     "work-app.zip": "0dc687b41fde6960173f3c4dd1c50774ec3989cf8c8fc116113206647c9dab9b",
-    "work-context-catalog.zip": "17a937610836bc21e8cbf5a17fcf66888bc71a5ca76c6c83a76b95f36c56aa18",
+    "work-context-catalog.zip": "548a34bf7b03202b05a40d77d13032c511372f331bd57e587fb0f3c0112c6768",
     "workflow-review.zip": "d0d3a17876c89070df9abffcb8269ca62002df5405010aafecfff5ef4e4bc6bc",
-    "등록_설치_안내.html": "4f1e04055b609d5b2cc3821315267c95e9060e4252785032c042d82c78aa154d"
+    "등록_설치_안내.html": "ce52868c8e1ac83630415f51990c4f3af870d0dec566143ad98d9cba982414d3"
   }
 }

@@ -1,10 +1,10 @@
 # Claude Code 독립 스킬
 
-[독립 스킬 22개 전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22.2-skills/individual-skills-20261222-2.zip) | [HTML 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22.2-skills/Claude-Code-Skills-Guide.html) | [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v2026.12.22.2-skills)
+[독립 스킬 22개 전체 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.23-skills/individual-skills-20261223.zip) | [HTML 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.23-skills/Claude-Code-Skills-Guide.html) | [개별 다운로드](https://github.com/bongG-moon/claude_base_repo/releases/tag/v2026.12.23-skills)
 
 ## 업무 앱 만들기
 
-- **Claude Code로 만들기**　[work-app.zip](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22.2-skills/work-app.zip)을 풀고 `INSTALL.md`를 따라 설치하세요. 예를 들어 `/work-app 교육 만족도와 여러 개 선택할 수 있는 개선 항목, 주관식 의견을 받는 설문을 만들어 줘`라고 요청하세요.
+- **Claude Code로 만들기**　[work-app.zip](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.23-skills/work-app.zip)을 풀고 `INSTALL.md`를 따라 설치하세요. 예를 들어 `/work-app 교육 만족도와 여러 개 선택할 수 있는 개선 항목, 주관식 의견을 받는 설문을 만들어 줘`라고 요청하세요.
 - **브라우저에서 만들기**　[Work-App.html](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22-work-app/Work-App.html)을 열면 설문 문항 추가, 삭제, 복제, 순서 변경과 단일 선택, 복수 선택, 주관식 설정이 가능합니다. [제작기와 사용 안내 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22-work-app/work-app-standalone.zip)도 있습니다.
 
 별도 저장소를 지정하지 않으면 QUICK DB용으로 준비합니다. 참여 범위를 정한 뒤 생성된 **`upload.zip`만** QUICK에 올리고 같은 앱 링크를 공유하세요. 미리보기 입력과 기존 PC 기록은 전송되지 않습니다. QUICK DB는 앱당 최대 10MB, 최대 28일입니다. 검색 결과는 CSV로 받고, 전체 기록은 만료 전에 JSON으로 직접 백업하세요. 같은 이름과 양식의 빈 저장소에만 복원할 수 있습니다.
@@ -27,7 +27,7 @@
 | 보고서 수치 검증 | `report-audit` | 보고 수치와 원자료를 대조해서 차이가 나는 곳을 찾아줘. |
 | 실적 증감 분석 | `variance-analysis` | 지난달과 이번 달의 차이에 어떤 항목이 얼마나 기여했는지 계산해줘. |
 | 회의 후속 조치 | `meeting-actions` | 회의 메모를 결정 사항, 담당자와 기한, 미결 사항으로 나눠줘. |
-| 내 업무 지도 | `work-context-catalog` | 전체 Claude Code 기록에서 자주 조회하고 비교한 자료와 작성한 보고서를 업무별로 정리해줘. |
+| 내 업무 지도 | `work-context-catalog` | 내 업무를 분석해 줘. 같은 목적의 수정과 재시험을 묶어 업무명을 붙이고, 절차와 판단 기준은 순서도로 보여 줘. |
 | 업무 방식 점검 | `workflow-review` | 지금 대화에서 자주 다시 읽은 자료와 스킬별 부하를 점검하고 개선 방법을 알려줘. |
 | 선호 기억 | `work-context-catalog` | 보고할 때 결론부터 쓰는 걸 이 프로젝트에 기억해줘. |
 | 업무 기준과 출처 관리 | `work-context-catalog` | 수율 기준이 바뀌었는데 관련된 지식 중 다시 볼 항목을 찾아줘. |
@@ -35,9 +35,9 @@
 
 `/work-context-catalog` 하나로 업무 지도, 개인 선호와 업무 기준을 관리합니다. 저장하거나 조회할 때는 관련 노트만 확인합니다. 예전 개별 스킬의 저장 폴더와 내용은 유지하며 따로 설치할 필요가 없습니다.
 
-어느 작업 폴더에서나 사용하려면 개인 범위에 설치합니다. 업무 지도를 요청하면 현재 Claude Code 프로필에 남은 대화를 읽고 어떤 자료를 조회하고 집계해 무엇을 작성했는지 정리합니다. 설치한 프로젝트의 `work-context-catalog/outputs` 아래에 회차별로 저장합니다. 개인 설치는 Claude 설정 폴더 기준입니다. `/workflow-review`는 진행 중인 대화가 기본입니다. 점검만으로 개인 기억, 지식이나 스킬을 변경하지 않습니다.
+어느 작업 폴더에서나 사용하려면 개인 범위에 설치합니다. 업무 지도를 요청하면 현재 대화 모델이 Claude Code 프로필의 모든 프로젝트에서 추린 단서를 보고 업무명을 붙입니다. 같은 프로젝트에서 같은 목적의 요청과 재시도를 묶고, 다른 업무로 전환한 기록과 목적이 불명확한 기록은 구분합니다. 설치한 프로젝트의 `work-context-catalog/outputs` 아래에 회차별로 저장합니다. 개인 설치는 Claude 설정 폴더 기준입니다. `/workflow-review`는 진행 중인 대화가 기본입니다. 점검만으로 개인 기억, 지식이나 스킬을 변경하지 않습니다.
 
-[내 업무 지도 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22.2-skills/work-context-catalog.zip) | [업무 지도 초보자 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.22.2-skills/work-context-catalog-guide.html) | [독립 스킬 변경 사항](docs/releases/individual-skills-20261222-2.md) | [별도 앱 사용법](docs/releases/work-app-20261222.md)
+[내 업무 지도 ZIP](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.23-skills/work-context-catalog.zip) | [업무 지도 초보자 가이드](https://github.com/bongG-moon/claude_base_repo/releases/download/v2026.12.23-skills/work-context-catalog-guide.html) | [독립 스킬 변경 사항](docs/releases/individual-skills-20261223.md) | [별도 앱 사용법](docs/releases/work-app-20261222.md)
 
 <details>
 <summary>이전 하네스 사용자를 위한 문서</summary>

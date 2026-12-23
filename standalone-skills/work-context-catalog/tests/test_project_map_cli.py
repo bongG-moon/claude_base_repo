@@ -50,11 +50,11 @@ S1. 수량 확인
         (folder/'result.csv').write_text('id,group,status,rounds,value\nA1,A,보충,0,5\n', encoding='utf8')
         (folder/'trace.csv').write_text('id,decision,round,answer\nA1,D1,0,참\n', encoding='utf8')
 
-    def run_cli(self, *flags):
+    def run_cli(self, *flags, stdin=None):
         buf = StringIO()
         with chdir(self.project), patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(self.profile)), \
                 patch.object(work_catalog, 'write_products', wraps=work_catalog.write_products) as publish, \
-                redirect_stdout(buf), patch('sys.stdin',StringIO(self.lines)):
+                redirect_stdout(buf), patch('sys.stdin', StringIO(self.lines if stdin is None else stdin)):
             self.assertEqual(work_catalog.main(list(flags)),0)
         self.data = publish.call_args.args[2]['account_map'] if publish.called else None
         return json.loads(buf.getvalue())
@@ -63,8 +63,29 @@ S1. 수량 확인
         skill = (Path(__file__).resolve().parents[1] / 'SKILL.md').read_text(encoding='utf8')
         example = skill.split('```bash\n', 1)[1].splitlines()[0]
         flags = example.split('work_catalog.py"', 1)[1].split()
-        self.assertEqual(flags, ['--past', '--with-map'])
+        self.assertEqual(flags, ['--past', '--with-map', '--review-names'])
         return flags
+
+    def name_work(self, probe, titles):
+        self.assertEqual(probe['status'], 'name_work')
+        self.assertIsNone(self.data)
+        self.assertEqual(probe['next'].split()[0], 'name-work')
+        answers = []
+        for rows in probe['evidence'].values():
+            for wid, clue in rows.items():
+                matches = [title for subject, title in titles.items() if subject in clue]
+                self.assertEqual(len(matches), 1, clue)
+                answers.append(f'{wid}|{matches[0]}')
+        self.assertEqual(len(answers), len(titles))
+        with patch.object(work_catalog, 'Collector', side_effect=AssertionError('history rescan')):
+            result = self.run_cli(*probe['next'].split(), stdin='\n'.join(answers))
+        self.assertEqual(result['status'], 'created')
+        self.assertEqual(result['naming']['reviewed'], len(titles))
+        for key in ('report', 'markdown'):
+            doc = Path(result[key]).read_text(encoding='utf8')
+            for title in titles.values():
+                self.assertIn(title, doc)
+        return result
 
     def test_default_map_from_empty_directory_includes_other_projects(self):
         self.log(self.logs, self.sid, '출고 실적을 조회하고 보고서를 작성해줘.', self.project)
@@ -74,7 +95,8 @@ S1. 수량 확인
         self.project = self.project.parent / '빈 폴더'
         self.project.mkdir()
         with patch.object(work_catalog, '_project_cases', side_effect=AssertionError):
-            output = self.run_cli(*self.default_flags())
+            output = self.name_work(self.run_cli(*self.default_flags()), {
+                '출고': '출고 실적 조회 및 보고서 작성', '납기': '납기 지연 현황표 작성'})
         self.assertEqual((output['status'], output['session_scope']), ('created', 'account'))
         self.assertEqual((output['projects'], output['observed_sessions'], output['linked_inputs']), (2, 2, 0))
         self.assertTrue(all(Path(output[k]).is_file() for k in ('report', 'markdown')))
@@ -100,14 +122,18 @@ S1. 수량 확인
 
         probe = self.run_cli(*self.default_flags())
         self.assertTrue(probe['next'].startswith('--past --with-map --from-chat --snapshot '))
+        self.assertIn('--review-names', probe['next'].split())
         with patch.object(work_catalog, 'inspect_case', wraps=work_catalog.inspect_case) as inspect:
-            output = self.run_cli(*probe['next'].split())
+            # Retain the verified local SOP name. Only the unrelated project needs naming.
+            output = self.name_work(self.run_cli(*probe['next'].split()), {'납기': '납기 지연 현황표 작성'})
         inspect.assert_called_once_with(self.case)
         self.assertEqual((output['session_scope'], output['projects'], output['observed_sessions']), ('account', 2, 2))
         self.assertEqual((output['implementation_scope'], output['linked_inputs']), ('current_project_files', 1))
         self.assertEqual((output['case_versions_matched'], output['trace_rows']), (1, 1))
         self.assertEqual(self.data['cases'][0]['logic_input'], 1)
         self.assertTrue(self.data['cases'][0]['user_quotes'])
+        for key in ('report', 'markdown'):
+            self.assertIn('출고 확인', Path(output[key]).read_text(encoding='utf8'))
         scoped = self.run_cli(*self.run_cli('--project')['next'].split())
         self.assertEqual((scoped['session_scope'], scoped['projects'], scoped['observed_sessions']), ('project', 1, 1))
         for key in ('report', 'markdown'):
